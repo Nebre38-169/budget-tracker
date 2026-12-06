@@ -1,0 +1,5 @@
+/target
+
+//Bank statement
+*.ofx
+*.csv
