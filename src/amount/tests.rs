@@ -37,5 +37,9 @@ fn convert_error() {
 #[test]
 fn display_amount() {
     let amount = Amount(-5);
-    assert_eq!(format!("{}", amount), "-0,05€")
+    assert_eq!(format!("{}", amount), "-0,05€");
+    let amount = Amount(105);
+    assert_eq!(format!("{}", amount), "1,05€");
+    let amount = Amount(0);
+    assert_eq!(format!("{}", amount), "0,00€");
 }
