@@ -15,8 +15,14 @@ impl fmt::Display for Amount {
     }
 }
 
+impl Amount {
+    pub fn cents(&self) -> i64 {
+        self.0
+    }
+}
+
 pub fn convert_amount(value: &str) -> Result<Amount, String> {
-    let value = value.strip_prefix("+").unwrap_or(value);
+    let value: &str = value.strip_prefix("+").unwrap_or(value);
     let (sign, value) = match value.strip_prefix("-") {
         Some(x) => (true, x),
         None => (false, value),

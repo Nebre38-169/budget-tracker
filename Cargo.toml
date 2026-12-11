@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 chrono = "0.4.45"
 encoding_rs = "0.8.44"
+rusqlite = {version = "0.44.0", features = ["bundled","chrono"]}

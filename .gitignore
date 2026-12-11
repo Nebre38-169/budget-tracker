@@ -1,5 +1,9 @@
 /target
 
-//Bank statement
+#Bank statement
 *.ofx
 *.csv
+
+# Database
+*.db
+*.sqlite

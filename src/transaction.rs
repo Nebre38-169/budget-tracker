@@ -21,6 +21,12 @@ impl fmt::Display for Fitid {
     }
 }
 
+impl Fitid {
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
 pub struct Transaction {
     pub transaction_type: TransactionType,
     pub date: NaiveDate,
@@ -60,6 +66,15 @@ impl std::str::FromStr for TransactionType {
             "DEBIT" => Ok(TransactionType::Debit),
             "CREDIT" => Ok(TransactionType::Credit),
             other => Err(format!("Unknown transaction type : {}", other)),
+        }
+    }
+}
+
+impl TransactionType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TransactionType::Credit => "CREDIT",
+            TransactionType::Debit => "DEBIT",
         }
     }
 }
