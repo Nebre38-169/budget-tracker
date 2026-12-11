@@ -1,5 +1,3 @@
-use std::result;
-
 use super::*;
 use crate::ofx::read_transaction;
 use chrono::NaiveDate;
@@ -33,6 +31,15 @@ const TRANSACTION_3: &str = r#"
 <NAME>TEST
 "#;
 
+const TRANSACTION_4: &str = r#"
+<TRNTYPE>DEBIT
+<DTPOSTED>20261204
+<TRNAMT>-12.50
+<FITID>TEST0002
+<CHECKNUM>0
+<NAME>TEST
+"#;
+
 fn test_db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     init_schema(&conn).unwrap();
@@ -42,7 +49,7 @@ fn test_db() -> Connection {
 #[test]
 fn insert_transaction_test() {
     let conn = test_db();
-    let t = read_transaction(TRANSACTION_1.to_string()).unwrap();
+    let t = read_transaction(TRANSACTION_1).unwrap();
     insert_transaction(&conn, &t).unwrap();
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM transactions", [], |row| row.get(0))
@@ -53,7 +60,7 @@ fn insert_transaction_test() {
 #[test]
 fn insert_same_transaction() {
     let conn = test_db();
-    let t = read_transaction(TRANSACTION_1.to_string()).unwrap();
+    let t = read_transaction(TRANSACTION_1).unwrap();
     let result = insert_transaction(&conn, &t).unwrap();
     assert!(result, "Failed to insert transaction");
     let result = insert_transaction(&conn, &t).unwrap();
@@ -63,7 +70,7 @@ fn insert_same_transaction() {
 #[test]
 fn insert_valid_data_type() {
     let conn = test_db();
-    let t = read_transaction(TRANSACTION_3.to_string()).unwrap();
+    let t = read_transaction(TRANSACTION_3).unwrap();
     let result = insert_transaction(&conn, &t).unwrap();
     assert!(result, "Failed to insert transaction");
     let (t_type, amount, date, check_num, name, memo): (
@@ -100,8 +107,8 @@ fn insert_valid_data_type() {
 #[test]
 fn insert_same_content_different_fitid() {
     let conn = test_db();
-    let t_1 = read_transaction(TRANSACTION_1.to_string()).unwrap();
-    let t_2 = read_transaction(TRANSACTION_2.to_string()).unwrap();
+    let t_1 = read_transaction(TRANSACTION_1).unwrap();
+    let t_2 = read_transaction(TRANSACTION_2).unwrap();
     let result = insert_transaction(&conn, &t_1).unwrap();
     assert!(result, "Failed to insert first transaction");
     let result = insert_transaction(&conn, &t_2).unwrap();
@@ -114,10 +121,50 @@ fn insert_same_content_different_fitid() {
 #[test]
 fn insert_same_fitid_different_content() {
     let conn = test_db();
-    let t_1 = read_transaction(TRANSACTION_1.to_string()).unwrap();
-    let t_2 = read_transaction(TRANSACTION_3.to_string()).unwrap();
+    let t_1 = read_transaction(TRANSACTION_1).unwrap();
+    let t_2 = read_transaction(TRANSACTION_3).unwrap();
     let result = insert_transaction(&conn, &t_1).unwrap();
     assert!(result, "Failed to insert first transaction");
     let result = insert_transaction(&conn, &t_2).unwrap();
     assert!(!result, "Failed to detect same fitid");
+}
+
+#[test]
+fn insert_multiple_transaction() {
+    let mut conn = test_db();
+    let transactions = [
+        read_transaction(TRANSACTION_1).unwrap(),
+        read_transaction(TRANSACTION_2).unwrap(),
+    ];
+    let (success, failed) = import_transactions(&mut conn, &transactions).unwrap();
+    assert_eq!(success, 2, "Failed to realize two inserts");
+    assert_eq!(failed, 0, "Failed to realize two inserts");
+    let (success, failed) = import_transactions(&mut conn, &transactions).unwrap();
+    assert_eq!(failed, 2, "Failed to detect transactions already in base");
+    assert_eq!(success, 0, "Failed to detect transaction already in base");
+}
+
+#[test]
+fn read_multiple_transaction() {
+    let mut conn = test_db();
+    let t = [
+        read_transaction(TRANSACTION_4).unwrap(),
+        read_transaction(TRANSACTION_1).unwrap(),
+    ];
+    let (inserted, _duplicates) = import_transactions(&mut conn, &t).unwrap();
+    assert_eq!(inserted, 2, "Failed to realize two inserts");
+    let reads = list_transactions(&conn).unwrap();
+    assert_eq!(reads.len(), 2, "Sorted list is empty");
+    assert!(reads.is_sorted_by(|a, b| a.date < b.date));
+    assert_eq!(
+        reads[0].fitid.as_str(),
+        "TEST001",
+        "Failed to convert fitid back"
+    );
+    assert_eq!(
+        reads[0].amount.cents(),
+        -1250,
+        "Failed to convert amount back"
+    );
+    assert_eq!(reads[0].memo, None, "Failed to convert memo back");
 }

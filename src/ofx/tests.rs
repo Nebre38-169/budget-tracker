@@ -71,13 +71,13 @@ fn assert_reference_transaction(t: &Transaction) {
 
 #[test]
 fn read_block_with_closing_tags() {
-    let t = read_transaction(BLOCK_CLOSED.to_string()).expect("block should parse");
+    let t = read_transaction(BLOCK_CLOSED).expect("block should parse");
     assert_reference_transaction(&t);
 }
 
 #[test]
 fn read_block_without_closing_tags() {
-    let t = read_transaction(BLOCK_OPEN.to_string()).expect("block should parse");
+    let t = read_transaction(BLOCK_OPEN).expect("block should parse");
     assert_reference_transaction(&t);
 }
 
@@ -88,7 +88,7 @@ fn optional_fields_can_be_missing() {
         .filter(|l| !l.contains("<CHECKNUM>") && !l.contains("<MEMO>"))
         .collect::<Vec<_>>()
         .join("\n");
-    let t = read_transaction(block).expect("block should parse");
+    let t = read_transaction(block.as_str()).expect("block should parse");
     assert_eq!(t.check_num, None);
     assert_eq!(t.memo, None);
     assert_eq!(t.name.as_deref(), Some("BOULANGERIE TEST"));
@@ -97,31 +97,31 @@ fn optional_fields_can_be_missing() {
 #[test]
 fn missing_fitid_is_an_error() {
     let block = BLOCK_CLOSED.replace("<FITID>TEST0001</FITID>", "");
-    assert!(read_transaction(block).is_err());
+    assert!(read_transaction(block.as_str()).is_err());
 }
 
 #[test]
 fn empty_fitid_is_an_error() {
     let block = BLOCK_CLOSED.replace("<FITID>TEST0001</FITID>", "<FITID></FITID>");
-    assert!(read_transaction(block).is_err());
+    assert!(read_transaction(block.as_str()).is_err());
 }
 
 #[test]
 fn unknown_transaction_type_is_an_error() {
     let block = BLOCK_CLOSED.replace("DEBIT", "BITCOIN");
-    assert!(read_transaction(block).is_err());
+    assert!(read_transaction(block.as_str()).is_err());
 }
 
 #[test]
 fn invalid_date_is_an_error() {
     let block = BLOCK_CLOSED.replace("20261203", "20261340");
-    assert!(read_transaction(block).is_err());
+    assert!(read_transaction(block.as_str()).is_err());
 }
 
 #[test]
 fn invalid_amount_is_an_error() {
     let block = BLOCK_CLOSED.replace("-12.50", "-12,50");
-    assert!(read_transaction(block).is_err());
+    assert!(read_transaction(block.as_str()).is_err());
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn split_finds_every_transaction() {
 fn parse_whole_file() {
     let transactions: Vec<Transaction> = split_transaction(FILE.to_string())
         .into_iter()
-        .map(|b| read_transaction(b).expect("block should parse"))
+        .map(|b| read_transaction(b.as_str()).expect("block should parse"))
         .collect();
 
     assert_eq!(transactions[0].fitid.to_string(), "TEST0002");

@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use std::path::{Path};
+use std::path::Path;
 use std::str::FromStr;
 
 use crate::amount::{Amount, convert_amount};
@@ -20,7 +20,7 @@ pub fn split_transaction(content: String) -> Vec<String> {
         .collect()
 }
 
-pub fn read_transaction(content: String) -> Result<Transaction, String> {
+pub fn read_transaction(content: &str) -> Result<Transaction, String> {
     let lines: Vec<String> = content.lines().map(|s| s.to_string()).collect();
     Ok(Transaction {
         transaction_type: read_transaction_type(&lines)?,

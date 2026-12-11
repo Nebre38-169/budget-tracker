@@ -19,6 +19,10 @@ impl Amount {
     pub fn cents(&self) -> i64 {
         self.0
     }
+
+    pub fn from_cents(value: i64) -> Amount {
+        Amount(value)
+    }
 }
 
 pub fn convert_amount(value: &str) -> Result<Amount, String> {
