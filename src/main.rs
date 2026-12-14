@@ -5,6 +5,7 @@ use crate::db::{import_transactions, list_transactions, open};
 use crate::ofx::{read_ofx, read_transaction, split_transaction};
 
 mod amount;
+mod category;
 mod db;
 mod ofx;
 mod transaction;

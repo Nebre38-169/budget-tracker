@@ -54,6 +54,7 @@ impl fmt::Display for Transaction {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransactionType {
     Debit,
     Credit,

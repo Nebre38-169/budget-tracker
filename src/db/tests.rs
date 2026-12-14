@@ -158,7 +158,7 @@ fn read_multiple_transaction() {
     assert!(reads.is_sorted_by(|a, b| a.date < b.date));
     assert_eq!(
         reads[0].fitid.as_str(),
-        "TEST001",
+        "TEST0001",
         "Failed to convert fitid back"
     );
     assert_eq!(
@@ -166,5 +166,9 @@ fn read_multiple_transaction() {
         -1250,
         "Failed to convert amount back"
     );
-    assert_eq!(reads[0].memo, None, "Failed to convert memo back");
+    assert_eq!(
+        reads[0].memo,
+        Some("BOULANGERIE TEST VILLE".to_string()),
+        "Failed to convert memo back"
+    );
 }
