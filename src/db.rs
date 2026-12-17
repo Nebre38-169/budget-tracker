@@ -6,16 +6,8 @@ use chrono::NaiveDate;
 use rusqlite::{Connection, named_params};
 use std::{path::Path, str::FromStr};
 
-pub fn open(path: &Path) -> Result<Connection, String> {
-    let db = Connection::open(path)
-        .map_err(|err| format!("Error while opening database {} : {}", path.display(), err))?;
-    init_schema(&db)?;
-    Ok(db)
-}
-
-pub fn init_schema(conn: &Connection) -> Result<(), String> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS transactions(
+const MIGRATIONS: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS transactions(
         id INTEGER PRIMARY KEY,
         fitid TEXT NOT NULL UNIQUE,
         type TEXT NOT NULL,
@@ -23,9 +15,57 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
         date TEXT NOT NULL, 
         check_num TEXT, 
         name TEXT, 
-        memo TEXT) STRICT;",
-    )
-    .map_err(|err| format!("Error while creating transaction table {}", err))?;
+        memo TEXT) STRICT",
+    "CREATE TABLE categories(
+        id INTEGER PRIMARY KEY,
+        budget_group TEXT NOT NULL,
+        name TEXT NOT NULL UNIQUE,
+        behavior TEXT NOT NULL) STRICT;
+        CREATE TABLE rules(
+        id INTEGER PRIMARY KEY,
+        motif TEXT NOT NULL,
+        places TEXT NOT NULL CHECK (places IN ('Name','Memo','Both')),
+        direction TEXT CHECK (direction IN ('DEBIT','CREDIT')),
+        category INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+        UNIQUE(motif,places,direction)) STRICT;
+        ALTER TABLE transactions ADD COLUMN category INTEGER REFERENCES categories(id);
+        ALTER TABLE transactions ADD COLUMN classified_by TEXT CHECK (classified_by IN ('rule','manual'));",
+    "INSERT INTO categories (budget_group, name, behavior) VALUES
+        ('FixedCharge', 'Loyer', 'Punctual'),
+        ('FixedCharge', 'Électricité', 'Punctual'),
+        ('FixedCharge', 'Frais bancaires', 'Punctual'),
+        ('FixedCharge', 'Assurance', 'Punctual'),
+        ('FixedCharge', 'Internet', 'Punctual'),
+        ('FixedCharge', 'Courses', 'Spread'),
+        ('FixedCharge', 'Essence', 'Spread'),
+        ('Salary', 'Salaire', 'Punctual'),
+        ('Saving', 'Épargne', 'Punctual'),
+        ('Extra', 'Extra', 'Spread')",
+];
+
+pub fn open(path: &Path) -> Result<Connection, String> {
+    let mut db = Connection::open(path)
+        .map_err(|err| format!("Error while opening database {} : {}", path.display(), err))?;
+    db.execute("PRAGMA foreign_keys = ON", [])
+        .map_err(|err| format!("Error while setting foreign_keys on : {}", err))?;
+    migrate(&mut db)?;
+    Ok(db)
+}
+
+fn migrate(conn: &mut Connection) -> Result<(), String> {
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|err| format!("Unable to request user_version : {}", err))?;
+
+    for (index, m) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+        let tx = conn
+            .transaction()
+            .map_err(|err| format!("Unable to create transaction : {}", err))?;
+        tx.execute_batch(&format!("{}; PRAGMA user_version = {}", m, index + 1))
+            .map_err(|err| format!("Unable to execute migration {} : {} ", index + 1, err))?;
+        tx.commit()
+            .map_err(|err| format!("Failed during commit : {}", err))?;
+    }
     Ok(())
 }
 

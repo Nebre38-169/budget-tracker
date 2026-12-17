@@ -41,9 +41,90 @@ const TRANSACTION_4: &str = r#"
 "#;
 
 fn test_db() -> Connection {
-    let conn = Connection::open_in_memory().unwrap();
-    init_schema(&conn).unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute("PRAGMA foreign_keys = ON", []).unwrap();
+    migrate(&mut conn).unwrap();
     conn
+}
+
+#[test]
+fn migration_new_base() {
+    let conn = test_db();
+
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 3);
+
+    let nb_categories: i64 = conn
+        .query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(nb_categories, 10);
+}
+
+#[test]
+fn foreign_keys_are_enforced() {
+    let conn = test_db();
+
+    let result = conn.execute(
+        "INSERT INTO rules (motif, places, direction, category) VALUES ('test', 'Name', NULL, 999)",
+        [],
+    );
+    assert!(result.is_err(), "Rule with unknown category was accepted");
+}
+
+#[test]
+fn migration_keeps_data() {
+    let mut conn = Connection::open_in_memory().unwrap();
+
+    conn.execute_batch(
+        "CREATE TABLE transactions(
+        id INTEGER PRIMARY KEY,
+        fitid TEXT NOT NULL UNIQUE,
+        type TEXT NOT NULL,
+        amount INTEGER NOT NULL, 
+        date TEXT NOT NULL, 
+        check_num TEXT, 
+        name TEXT, 
+        memo TEXT) STRICT;
+        INSERT INTO transactions (fitid,type,amount,date,check_num,name,memo) 
+    VALUES('TEST001','CREDIT',1250,'2026-06-08','TEST001','TEST NAME','TEST MEMO')",
+    )
+    .unwrap();
+
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 0);
+
+    migrate(&mut conn).unwrap();
+
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 3, "Migration was not done");
+
+    let (fitid, category, classified_by): (String, Option<i64>, Option<String>) = conn
+        .query_row(
+            "SELECT fitid,category,classified_by FROM transactions",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(fitid, "TEST001");
+    assert_eq!(category, None);
+    assert_eq!(classified_by, None);
+
+    let nb_categories: i64 = conn
+        .query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(nb_categories, 10);
+
+    migrate(&mut conn).unwrap();
+    let nb_categories: i64 = conn
+        .query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(nb_categories, 10);
 }
 
 #[test]
