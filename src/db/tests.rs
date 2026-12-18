@@ -363,3 +363,32 @@ fn check_rule_conversion() {
     assert_eq!(search_in, "Name", "Unable to convert search in name");
     assert_eq!(direction, None, "Unable to convert TransactionType");
 }
+
+#[test]
+fn empty_rules_base() {
+    let conn = test_db();
+    let rules = list_rules(&conn).unwrap();
+    assert!(rules.is_empty(), "Found rules even if none where added");
+}
+
+#[test]
+fn rule_read() {
+    let conn = test_db();
+    let nr_0 = NewRule::new(
+        "TestMotif001",
+        SearchIn::Both,
+        1,
+        Some(TransactionType::Credit),
+    )
+    .unwrap();
+    let nr_1 = NewRule::new("TestMotif002", SearchIn::Memo, 2, None).unwrap();
+
+    let r_0 = insert_rule(&conn, nr_0).unwrap();
+    let r_1 = insert_rule(&conn, nr_1).unwrap();
+
+    let rules = list_rules(&conn).unwrap();
+
+    assert_eq!(rules.len(), 2, "Did not insert or find two inserted rules");
+    assert_eq!(rules[0], r_0, "Unable to read first rule");
+    assert_eq!(rules[1], r_1, "Unable to convert second rule");
+}

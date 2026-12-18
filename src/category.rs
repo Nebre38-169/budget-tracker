@@ -135,6 +135,7 @@ impl NewRule {
     }
 }
 
+#[derive(Debug, PartialEq)]
 pub struct Rule {
     pub id: i64,
     pub motif: String,

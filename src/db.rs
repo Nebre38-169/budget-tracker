@@ -1,6 +1,6 @@
 use crate::{
     amount::Amount,
-    category::{NewRule, Rule},
+    category::{NewRule, Rule, SearchIn},
     transaction::{Fitid, Transaction as BankTransaction, TransactionType},
 };
 use chrono::NaiveDate;
@@ -146,6 +146,40 @@ pub fn insert_rule(conn: &Connection, r: NewRule) -> Result<Rule, String> {
     Ok(Rule::from_new_rule(r, id))
 }
 
+pub fn list_rules(conn: &Connection) -> Result<Vec<Rule>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id,motif,places,direction,category FROM rules ORDER BY id")
+        .map_err(|err| format!("Error while preparing rules: {}", err))?;
+    let rows: Vec<RawRule> = stmt
+        .query_map([], |row| {
+            Ok(RawRule {
+                id: row.get(0)?,
+                motif: row.get(1)?,
+                places: row.get(2)?,
+                direction: row.get(3)?,
+                category: row.get(4)?,
+            })
+        })
+        .map_err(|err| format!("Error while query rules: {}", err))?
+        .collect::<Result<Vec<_>,_>>()
+        .map_err(|err| format!("Error while reading rule : {}", err))?;
+    rows.into_iter()
+        .map(|r| {
+            Ok(Rule::from_new_rule(
+                NewRule::new(
+                    r.motif.as_str(),
+                    SearchIn::from_str(&r.places)?,
+                    r.category,
+                    r.direction
+                        .map(|s| TransactionType::from_str(&s))
+                        .transpose()?,
+                )?,
+                r.id,
+            ))
+        })
+        .collect()
+}
+
 struct RawTransaction {
     fitid: String,
     t_type: String,
@@ -154,6 +188,14 @@ struct RawTransaction {
     check_num: Option<String>,
     name: Option<String>,
     memo: Option<String>,
+}
+
+struct RawRule {
+    id: i64,
+    motif: String,
+    places: String,
+    direction: Option<String>,
+    category: i64,
 }
 
 #[cfg(test)]
