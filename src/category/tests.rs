@@ -28,65 +28,49 @@ fn tx_nameless(t_type: TransactionType) -> Transaction {
     }
 }
 
+/// Builds a Rule the same way the application does: NewRule::new (validation
+/// and normalization), then the id given at insertion.
+fn rule(id: i64, motif: &str, search_in: SearchIn, direction: Option<TransactionType>) -> Rule {
+    Rule::from_new_rule(NewRule::new(motif, search_in, 1, direction).unwrap(), id)
+}
+
 #[test]
 fn no_rules_match() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(0, "salary".to_string(), SearchIn::Name, &c_1, None).unwrap();
+    let rules = [rule(0, "salary", SearchIn::Name, None)];
     let t_1 = tx("Name", "Memo", TransactionType::Credit);
-    let rules = [r_1];
     let result = find_rule(&t_1, &rules);
     assert!(result.is_none(), "Rules found even when none match");
 }
 
 #[test]
 fn name_rule_match() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(0, "salary".to_string(), SearchIn::Name, &c_1, None).unwrap();
-    let r_2 = Rule::new(1, "salary".to_string(), SearchIn::Memo, &c_1, None).unwrap();
+    let rules = [
+        rule(0, "salary", SearchIn::Name, None),
+        rule(1, "salary", SearchIn::Memo, None),
+    ];
     let t_1 = tx("salary", "", TransactionType::Credit);
-    let rules = [r_1, r_2];
     let result = find_rule(&t_1, &rules);
     assert_eq!(result.unwrap().id, 0, "Unable to find the rule by name");
 }
 
 #[test]
 fn memo_rule_match() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(0, "salary".to_string(), SearchIn::Name, &c_1, None).unwrap();
-    let r_2 = Rule::new(1, "salary".to_string(), SearchIn::Memo, &c_1, None).unwrap();
+    let rules = [
+        rule(0, "salary", SearchIn::Name, None),
+        rule(1, "salary", SearchIn::Memo, None),
+    ];
     let t_1 = tx("", "salary", TransactionType::Credit);
-    let rules = [r_1, r_2];
     let result = find_rule(&t_1, &rules);
     assert_eq!(result.unwrap().id, 1, "Unable to find the rule by memo");
 }
 
 #[test]
 fn both_rule_match() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(0, "salary".to_string(), SearchIn::Name, &c_1, None).unwrap();
-    let r_2 = Rule::new(1, "salary".to_string(), SearchIn::Both, &c_1, None).unwrap();
+    let rules = [
+        rule(0, "salary", SearchIn::Name, None),
+        rule(1, "salary", SearchIn::Both, None),
+    ];
     let t_1 = tx("", "salary", TransactionType::Credit);
-    let rules = [r_1, r_2];
     let result = find_rule(&t_1, &rules);
     assert_eq!(
         result.unwrap().id,
@@ -97,39 +81,22 @@ fn both_rule_match() {
 
 #[test]
 fn uppercase_rule_match() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(0, "CarreFour".to_string(), SearchIn::Name, &c_1, None).unwrap();
-    let r_2 = Rule::new(1, "salary".to_string(), SearchIn::Memo, &c_1, None).unwrap();
+    let rules = [
+        rule(0, "CarreFour", SearchIn::Name, None),
+        rule(1, "salary", SearchIn::Memo, None),
+    ];
     let t_1 = tx("CARREFOUR", "", TransactionType::Credit);
-    let rules = [r_1, r_2];
     let result = find_rule(&t_1, &rules);
     assert_eq!(result.unwrap().id, 0, "Unable to find rule with uppercase");
 }
 
 #[test]
 fn longer_rule_win() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(0, "CARREFOUR".to_string(), SearchIn::Both, &c_1, None).unwrap();
-    let r_2 = Rule::new(
-        1,
-        "CARREFOUR ENERGIE".to_string(),
-        SearchIn::Both,
-        &c_1,
-        None,
-    )
-    .unwrap();
+    let mut rules = [
+        rule(0, "CARREFOUR", SearchIn::Both, None),
+        rule(1, "CARREFOUR ENERGIE", SearchIn::Both, None),
+    ];
     let t_1 = tx("CARREFOUR ENERGIE", "", TransactionType::Credit);
-    let mut rules = [r_1, r_2];
     let result = find_rule(&t_1, &rules);
     assert_eq!(result.unwrap().id, 1, "Unable to return the longest rule");
     rules.reverse();
@@ -139,40 +106,26 @@ fn longer_rule_win() {
 
 #[test]
 fn smallest_id_rule_win() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(1, "carre".to_string(), SearchIn::Both, &c_1, None).unwrap();
-    let r_2 = Rule::new(0, "efour".to_string(), SearchIn::Both, &c_1, None).unwrap();
+    let rules = [
+        rule(1, "carre", SearchIn::Both, None),
+        rule(0, "efour", SearchIn::Both, None),
+    ];
     let t_1 = tx("CARREFOUR", "", TransactionType::Credit);
-    let rules = [r_1, r_2];
     let result = find_rule(&t_1, &rules);
     assert_eq!(result.unwrap().id, 0, "Unable to return the smallest id");
 }
 
 #[test]
 fn transaction_type_rule() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(
-        0,
-        "carrefour".to_string(),
-        SearchIn::Both,
-        &c_1,
-        Some(TransactionType::Debit),
-    )
-    .unwrap();
-    let r_2 = Rule::new(0, "carrefour".to_string(), SearchIn::Both, &c_1, None).unwrap();
     let t_1 = tx("CARREFOUR", "", TransactionType::Credit);
     let t_2 = tx("CARREFOUR", "", TransactionType::Debit);
-    let rules = [r_1];
+
+    let rules = [rule(
+        0,
+        "carrefour",
+        SearchIn::Both,
+        Some(TransactionType::Debit),
+    )];
     let result = find_rule(&t_1, &rules);
     assert!(
         result.is_none(),
@@ -183,38 +136,38 @@ fn transaction_type_rule() {
         result.is_some(),
         "Unable to find rule with matching direction"
     );
-    let rules = [r_2];
+
+    let rules = [rule(0, "carrefour", SearchIn::Both, None)];
     let result = find_rule(&t_1, &rules);
     assert!(result.is_some(), "Unable to find rule with no direction");
     let result = find_rule(&t_2, &rules);
-    assert!(result.is_some(), "Unable to find rule wit no direction");
+    assert!(result.is_some(), "Unable to find rule with no direction");
 }
 
 #[test]
 fn name_less_transaction_rule() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(1, "carrefour".to_string(), SearchIn::Both, &c_1, None).unwrap();
+    let rules = [rule(1, "carrefour", SearchIn::Both, None)];
     let t_1 = tx_nameless(TransactionType::Debit);
-    let rules = [r_1];
     let result = find_rule(&t_1, &rules);
     assert!(result.is_none(), "Rule found even with no name/memo");
 }
 
 #[test]
-fn rule_does_not_allow_empty_motif() {
-    let c_1 = Category {
-        id: 0,
-        budget_group: BudgetGroup::Salary,
-        name: "Salary".to_string(),
-        behavior: Behavior::Punctual,
-    };
-    let r_1 = Rule::new(1, " ".to_string(), SearchIn::Both, &c_1, None);
-    assert!(r_1.is_err(), "Rule created even with no motif");
+fn new_rule_rejects_empty_motif() {
+    assert!(
+        NewRule::new("", SearchIn::Both, 1, None).is_err(),
+        "New rule created with empty motif"
+    );
+    assert!(
+        NewRule::new("   ", SearchIn::Both, 1, None).is_err(),
+        "New rule created with blank motif"
+    );
+}
+
+#[test]
+fn new_rule_normalizes_motif() {
+    let nr = NewRule::new("  CarreFour ", SearchIn::Both, 1, None).unwrap();
+    assert_eq!(nr.motif(), "carrefour", "Motif not trimmed and lowercased");
 }
 
 #[test]

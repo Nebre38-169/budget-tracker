@@ -1,5 +1,6 @@
 use crate::{
     amount::Amount,
+    category::{NewRule, Rule},
     transaction::{Fitid, Transaction as BankTransaction, TransactionType},
 };
 use chrono::NaiveDate;
@@ -135,6 +136,14 @@ pub fn list_transactions(conn: &Connection) -> Result<Vec<BankTransaction>, Stri
             })
         })
         .collect()
+}
+
+pub fn insert_rule(conn: &Connection, r: NewRule) -> Result<Rule, String> {
+    conn.execute("INSERT INTO rules (motif,places,direction,category) 
+    VALUES(:motif,:places,:direction,:category)", named_params! {":motif" : r.motif(), ":places": r.search_in().as_str(), ":direction": r.direction().map(|s| s.as_str()), ":category": r.category() })
+    .map_err(|err| format!("Error while inserting new rule : {}", err))?;
+    let id = conn.last_insert_rowid();
+    Ok(Rule::from_new_rule(r, id))
 }
 
 struct RawTransaction {

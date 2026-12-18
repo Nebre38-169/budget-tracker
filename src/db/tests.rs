@@ -1,5 +1,5 @@
 use super::*;
-use crate::ofx::read_transaction;
+use crate::{category::SearchIn, ofx::read_transaction};
 use chrono::NaiveDate;
 
 const TRANSACTION_1: &str = r#"
@@ -252,4 +252,114 @@ fn read_multiple_transaction() {
         Some("BOULANGERIE TEST VILLE".to_string()),
         "Failed to convert memo back"
     );
+}
+
+#[test]
+fn rule_inserted_correct_id() {
+    let conn = test_db();
+    let nr = NewRule::new("TestMotif001", SearchIn::Both, 1, None).unwrap();
+    let r = insert_rule(&conn, nr).unwrap();
+
+    let id: i64 = conn
+        .query_row("SELECT id FROM rules", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(id, r.id, "New rule id does not match the id in base");
+}
+
+#[test]
+fn same_rule_rejected() {
+    let conn = test_db();
+    let nr = NewRule::new(
+        "TestMotif001",
+        SearchIn::Both,
+        1,
+        Some(TransactionType::Credit),
+    )
+    .unwrap();
+    let nr_1 = NewRule::new(
+        "TestMotif001",
+        SearchIn::Both,
+        1,
+        Some(TransactionType::Credit),
+    )
+    .unwrap();
+    insert_rule(&conn, nr).unwrap();
+    assert!(
+        insert_rule(&conn, nr_1).is_err(),
+        "Unable to reject insertion of same rule"
+    );
+}
+
+#[test]
+fn nonexisting_category_rule_rejected() {
+    let conn = test_db();
+    let max_id: i64 = conn
+        .query_row("SELECT MAX(id) FROM categories", [], |row| row.get(0))
+        .unwrap();
+    let nr = NewRule::new("TestMotif001", SearchIn::Both, max_id + 10, None).unwrap();
+    let r = insert_rule(&conn, nr);
+    assert!(
+        r.is_err(),
+        "Unable to reject rule with nonexisting category"
+    )
+}
+
+#[test]
+fn check_rule_conversion() {
+    let conn = test_db();
+    let nr_0 = NewRule::new(
+        " TestMotif001 ",
+        SearchIn::Both,
+        1,
+        Some(TransactionType::Credit),
+    )
+    .unwrap();
+    let nr_1 = NewRule::new(
+        " TestMotif002 ",
+        SearchIn::Memo,
+        1,
+        Some(TransactionType::Debit),
+    )
+    .unwrap();
+    let nr_2 = NewRule::new(" TestMotif003 ", SearchIn::Name, 1, None).unwrap();
+    let r_0 = insert_rule(&conn, nr_0).unwrap();
+    let (motif, search_in, direction): (String, String, Option<String>) = conn
+        .query_row(
+            "SELECT motif, places, direction FROM rules WHERE id=:id",
+            named_params! { ":id": r_0.id},
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(motif, "testmotif001", "Unable to trim & lower motif");
+    assert_eq!(search_in, "Both", "Unable to convert search in name");
+    assert_eq!(
+        direction,
+        Some("CREDIT".to_string()),
+        "Unable to convert TransactionType"
+    );
+
+    let r_1 = insert_rule(&conn, nr_1).unwrap();
+    let (search_in, direction): (String, Option<String>) = conn
+        .query_row(
+            "SELECT places, direction FROM rules WHERE id=:id",
+            named_params! { ":id": r_1.id},
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(search_in, "Memo", "Unable to convert search in name");
+    assert_eq!(
+        direction,
+        Some("DEBIT".to_string()),
+        "Unable to convert TransactionType"
+    );
+    let r_2 = insert_rule(&conn, nr_2).unwrap();
+    let (search_in, direction): (String, Option<String>) = conn
+        .query_row(
+            "SELECT places, direction FROM rules WHERE id=:id",
+            named_params! { ":id": r_2.id},
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(search_in, "Name", "Unable to convert search in name");
+    assert_eq!(direction, None, "Unable to convert TransactionType");
 }

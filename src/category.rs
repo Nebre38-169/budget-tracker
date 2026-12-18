@@ -96,6 +96,45 @@ pub struct Category {
     pub behavior: Behavior,
 }
 
+pub struct NewRule {
+    motif: String,
+    search_in: SearchIn,
+    direction: Option<TransactionType>,
+    category_id: i64,
+}
+
+impl NewRule {
+    pub fn new(
+        motif: &str,
+        search_in: SearchIn,
+        category: i64,
+        direction: Option<TransactionType>,
+    ) -> Result<NewRule, String> {
+        let motif = motif.trim();
+        if motif.is_empty() {
+            return Err("No rules can be created with empty motif".to_string());
+        }
+        Ok(NewRule {
+            motif: motif.to_string().to_lowercase(),
+            search_in,
+            category_id: category,
+            direction,
+        })
+    }
+    pub fn motif(&self) -> &str {
+        &self.motif
+    }
+    pub fn search_in(&self) -> &SearchIn {
+        &self.search_in
+    }
+    pub fn category(&self) -> i64 {
+        self.category_id
+    }
+    pub fn direction(&self) -> Option<TransactionType> {
+        self.direction
+    }
+}
+
 pub struct Rule {
     pub id: i64,
     pub motif: String,
@@ -105,24 +144,14 @@ pub struct Rule {
 }
 
 impl Rule {
-    pub fn new(
-        id: i64,
-        motif: String,
-        search_in: SearchIn,
-        category: &Category,
-        direction: Option<TransactionType>,
-    ) -> Result<Rule, String> {
-        let motif = motif.trim();
-        if motif.is_empty() {
-            return Err("No rules can be created with empty motif".to_string());
-        }
-        Ok(Rule {
+    pub fn from_new_rule(r: NewRule, id: i64) -> Rule {
+        Rule {
             id,
-            motif: motif.to_string().to_lowercase(),
-            search_in,
-            category_id: category.id,
-            direction,
-        })
+            motif: r.motif,
+            search_in: r.search_in,
+            direction: r.direction,
+            category_id: r.category_id,
+        }
     }
 }
 
