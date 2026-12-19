@@ -124,17 +124,42 @@ pub fn list_transactions(conn: &Connection) -> Result<Vec<BankTransaction>, Stri
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| format!("Error while reading transaction row: {}", err))?;
     rows.into_iter()
-        .map(|r| {
-            Ok(BankTransaction {
-                transaction_type: TransactionType::from_str(r.t_type.as_str())?,
-                amount: Amount::from_cents(r.amount),
-                fitid: Fitid::new(r.fitid)?,
-                date: r.date,
-                check_num: r.check_num,
-                name: r.name,
-                memo: r.memo,
-            })
+        .map(RawTransaction::into_bank_transaction)
+        .collect()
+}
+
+pub fn list_unclassified_transactions(
+    conn: &Connection,
+) -> Result<Vec<(i64, BankTransaction)>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id,fitid,type,amount,date,check_num,name,memo FROM transactions WHERE classified_by is NULL ORDER BY date,id ")
+        .map_err(|err| {
+            format!(
+                "Error while preparing request for unclassified transactions : {}",
+                err
+            )
+        })?;
+    let rows: Vec<(i64, RawTransaction)> = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                RawTransaction {
+                    fitid: row.get(1)?,
+                    t_type: row.get(2)?,
+                    amount: row.get(3)?,
+                    date: row.get(4)?,
+                    check_num: row.get(5)?,
+                    name: row.get(6)?,
+                    memo: row.get(7)?,
+                },
+            ))
         })
+        .map_err(|err| format!("Error while querying transaction: {}", err))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| format!("Error while reading transaction row: {}", err))?;
+
+    rows.into_iter()
+        .map(|(id, raw)| Ok((id, raw.into_bank_transaction()?)))
         .collect()
 }
 
@@ -161,7 +186,7 @@ pub fn list_rules(conn: &Connection) -> Result<Vec<Rule>, String> {
             })
         })
         .map_err(|err| format!("Error while query rules: {}", err))?
-        .collect::<Result<Vec<_>,_>>()
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|err| format!("Error while reading rule : {}", err))?;
     rows.into_iter()
         .map(|r| {
@@ -188,6 +213,20 @@ struct RawTransaction {
     check_num: Option<String>,
     name: Option<String>,
     memo: Option<String>,
+}
+
+impl RawTransaction {
+    fn into_bank_transaction(self) -> Result<BankTransaction, String> {
+        Ok(BankTransaction {
+            transaction_type: TransactionType::from_str(&self.t_type.as_str())?,
+            date: self.date,
+            amount: Amount::from_cents(self.amount),
+            fitid: Fitid::new(self.fitid)?,
+            check_num: self.check_num,
+            name: self.name,
+            memo: self.memo,
+        })
+    }
 }
 
 struct RawRule {

@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Amount(i64);
 
 impl fmt::Display for Amount {

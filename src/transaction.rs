@@ -3,7 +3,7 @@ use std::fmt;
 
 use crate::amount::Amount;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Fitid(String);
 
 impl Fitid {
@@ -27,6 +27,7 @@ impl Fitid {
     }
 }
 
+#[derive(Debug, PartialEq)]
 pub struct Transaction {
     pub transaction_type: TransactionType,
     pub date: NaiveDate,

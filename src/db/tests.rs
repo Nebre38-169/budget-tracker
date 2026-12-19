@@ -255,6 +255,47 @@ fn read_multiple_transaction() {
 }
 
 #[test]
+fn read_unclassified_transaction() {
+    let mut conn = test_db();
+    let t = [
+        read_transaction(TRANSACTION_4).unwrap(),
+        read_transaction(TRANSACTION_1).unwrap(),
+    ];
+    let (inserted, _duplicates) = import_transactions(&mut conn, &t).unwrap();
+    assert_eq!(inserted, t.len(), "Failed to realize two inserts");
+    let reads = list_unclassified_transactions(&conn).unwrap();
+    assert_eq!(
+        reads[0].1, t[1],
+        "Transaction 1 is not the same after insert"
+    );
+    assert_eq!(
+        reads[1].1, t[0],
+        "Transaction 2 is not the same after insert"
+    );
+    assert_ne!(
+        reads[0].0, reads[1].0,
+        "Id is the same on the two transactions"
+    );
+}
+
+#[test]
+fn do_not_read_classified_transaction() {
+    let conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+    let result = conn
+        .execute(
+            "UPDATE transactions SET category = 1, classified_by = 'manual' WHERE fitid = :fitid",
+            named_params! {":fitid": t.fitid.as_str()},
+        )
+        .unwrap();
+    assert!(result > 0, "Unable to update transaction");
+
+    let reads = list_unclassified_transactions(&conn).unwrap();
+    assert!(reads.is_empty(), "Classified transaction where read")
+}
+
+#[test]
 fn rule_inserted_correct_id() {
     let conn = test_db();
     let nr = NewRule::new("TestMotif001", SearchIn::Both, 1, None).unwrap();
