@@ -54,7 +54,7 @@ fn migration_new_base() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
 
     let nb_categories: i64 = conn
         .query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))
@@ -102,7 +102,7 @@ fn migration_keeps_data() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 3, "Migration was not done");
+    assert_eq!(version, 4, "Migration was not done");
 
     let (fitid, category, classified_by): (String, Option<i64>, Option<String>) = conn
         .query_row(
@@ -234,21 +234,21 @@ fn read_multiple_transaction() {
     ];
     let (inserted, _duplicates) = import_transactions(&mut conn, &t).unwrap();
     assert_eq!(inserted, 2, "Failed to realize two inserts");
-    let reads = list_transactions(&conn).unwrap();
+    let reads = list_full_transactions(&conn).unwrap();
     assert_eq!(reads.len(), 2, "Sorted list is empty");
-    assert!(reads.is_sorted_by(|a, b| a.date < b.date));
+    assert!(reads.is_sorted_by(|a, b| a.transaction.date < b.transaction.date));
     assert_eq!(
-        reads[0].fitid.as_str(),
+        reads[0].transaction.fitid.as_str(),
         "TEST0001",
         "Failed to convert fitid back"
     );
     assert_eq!(
-        reads[0].amount.cents(),
+        reads[0].transaction.amount.cents(),
         -1250,
         "Failed to convert amount back"
     );
     assert_eq!(
-        reads[0].memo,
+        reads[0].transaction.memo,
         Some("BOULANGERIE TEST VILLE".to_string()),
         "Failed to convert memo back"
     );
@@ -328,6 +328,13 @@ fn same_rule_rejected() {
     assert!(
         insert_rule(&conn, nr_1).is_err(),
         "Unable to reject insertion of same rule"
+    );
+    let nr_1 = NewRule::new("boulangerie", SearchIn::Name, 6, None).unwrap();
+    insert_rule(&conn, nr_1).unwrap();
+    let nr_1 = NewRule::new("boulangerie", SearchIn::Name, 6, None).unwrap();
+    assert!(
+        insert_rule(&conn, nr_1).is_err(),
+        "Unable to reject insertion of same rule with null direction"
     );
 }
 
@@ -432,4 +439,152 @@ fn rule_read() {
     assert_eq!(rules.len(), 2, "Did not insert or find two inserted rules");
     assert_eq!(rules[0], r_0, "Unable to read first rule");
     assert_eq!(rules[1], r_1, "Unable to convert second rule");
+}
+
+#[test]
+fn sort_transaction_matching_rule() {
+    let mut conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    assert!(
+        insert_transaction(&conn, &t).unwrap(),
+        "Unable to insert transaction"
+    );
+    let r = insert_rule(
+        &conn,
+        NewRule::new("Boulangerie", SearchIn::Both, 1, None).unwrap(),
+    )
+    .unwrap();
+
+    let classified = apply_rules(&mut conn).unwrap();
+    assert_eq!(classified, 1, "Unable to sort transaction");
+
+    let (category, classified_by): (i64, String) = conn
+        .query_row(
+            "SELECT category,classified_by FROM transactions WHERE fitid=:fitid",
+            named_params! {":fitid": t.fitid.as_str()},
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(category, r.category_id, "Unable to replicate rule category");
+    assert_eq!(
+        ClassifiedBy::from_str(&classified_by).unwrap(),
+        ClassifiedBy::Rule,
+        "Unable to update correct classified_by"
+    );
+}
+
+#[test]
+fn do_not_sort_transaction_not_matching_rule() {
+    let mut conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    assert!(
+        insert_transaction(&conn, &t).unwrap(),
+        "Unable to insert transaction"
+    );
+    insert_rule(
+        &conn,
+        NewRule::new(
+            "Boulangerie",
+            SearchIn::Both,
+            1,
+            Some(TransactionType::Credit),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let classified = apply_rules(&mut conn).unwrap();
+    assert_eq!(classified, 0, "Sort transaction even if not matching");
+
+    let (category, classified_by): (Option<i64>, Option<String>) = conn
+        .query_row(
+            "SELECT category,classified_by FROM transactions WHERE fitid=:fitid",
+            named_params! {":fitid":t.fitid.as_str()},
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(category.is_none(), "Applied category even if not sorted");
+    assert!(
+        classified_by.is_none(),
+        "Applied classified_by even if not sorted"
+    );
+}
+
+#[test]
+fn do_not_sort_manual_transaction() {
+    let mut conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    assert!(
+        insert_transaction(&conn, &t).unwrap(),
+        "Unable to insert transaction"
+    );
+    assert!(
+        conn.execute(
+        "UPDATE  transactions SET category = :category_id, classified_by = :classified_by WHERE fitid=:id AND classified_by is NULL",
+        named_params! {":category_id": 2, ":classified_by": ClassifiedBy::Manual.as_str(), ":id":t.fitid.as_str()})
+        .unwrap() > 0,
+        "Unable to sort manually"
+    );
+    insert_rule(
+        &conn,
+        NewRule::new("Boulangerie", SearchIn::Both, 1, None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        apply_rules(&mut conn).unwrap(),
+        0,
+        "Sorted rule even if manual"
+    );
+    let (category, classified_by): (i64, String) = conn
+        .query_row(
+            "SELECT category,classified_by FROM transactions WHERE fitid=:fitid",
+            named_params! {":fitid":t.fitid.as_str()},
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(category, 2, "Changed category even if manual");
+    assert_eq!(
+        ClassifiedBy::from_str(&classified_by).unwrap(),
+        ClassifiedBy::Manual,
+        "Changed classification even if manual"
+    );
+}
+
+#[test]
+fn double_sort() {
+    let mut conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    assert!(
+        insert_transaction(&conn, &t).unwrap(),
+        "Unable to insert transaction"
+    );
+    insert_rule(
+        &conn,
+        NewRule::new("Boulangerie", SearchIn::Both, 1, None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        apply_rules(&mut conn).unwrap(),
+        1,
+        "Did not sort transaction"
+    );
+    assert_eq!(
+        apply_rules(&mut conn).unwrap(),
+        0,
+        "Did sort transaction after first sort"
+    );
+}
+
+#[test]
+fn get_category() {
+    let conn = test_db();
+    let cat_id = get_category_id(&conn, "Internet");
+    assert!(
+        cat_id.is_ok(),
+        "Unable to retrieve Id for existing category"
+    );
+    let cat_id = get_category_id(&conn, "Test");
+    assert!(
+        cat_id.is_err(),
+        "Unable to raise Error for non existing category"
+    );
 }

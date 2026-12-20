@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use std::fmt;
 
-use crate::amount::Amount;
+use crate::{amount::Amount, category::Category};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Fitid(String);
@@ -38,6 +38,12 @@ pub struct Transaction {
     pub memo: Option<String>,
 }
 
+pub struct SortedTransaction {
+    pub transaction: Transaction,
+    pub category: Option<i64>,
+    pub classified_by: Option<ClassifiedBy>,
+}
+
 impl fmt::Display for Transaction {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match &self.name {
@@ -55,7 +61,66 @@ impl fmt::Display for Transaction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub fn display_transaction(transactions: &Vec<SortedTransaction>, categories: &[Category]) {
+    let max_t_name_length = transactions
+        .iter()
+        .map(|data| {
+            data.transaction
+                .name
+                .as_deref()
+                .unwrap_or("No name")
+                .chars()
+                .count()
+        })
+        .max()
+        .unwrap_or(10);
+    let max_id_length = transactions
+        .iter()
+        .map(|data| data.transaction.fitid.as_str().chars().count())
+        .max()
+        .unwrap_or(10);
+    let max_type_length = 10;
+    let max_amount_length = transactions
+        .iter()
+        .map(|data| data.transaction.amount.to_string().chars().count())
+        .max()
+        .unwrap_or(10);
+    let max_date_length = 10;
+    let max_cat_length = categories
+        .iter()
+        .map(|c| c.name.chars().count())
+        .max()
+        .unwrap_or(10);
+    let max_classed_by = "Classed by".chars().count();
+    println!(
+        "| {:<max_id_length$} | {:<max_type_length$} | {:<max_t_name_length$} | {:<max_amount_length$} | {:<max_date_length$} | {:<max_cat_length$} | {:<max_classed_by$} |",
+        "FITID", "Type", "Name", "Amount", "Date", "Category", "Classed by"
+    );
+    for s in transactions {
+        let classed = s.classified_by.map_or("Not", |f| f.as_str());
+
+        let cat = match s.category {
+            Some(c) => categories
+                .iter()
+                .find(|r| r.id == c)
+                .map(|c| c.name.as_str())
+                .unwrap_or("Unknown"),
+            None => "None",
+        };
+        println!(
+            "| {:<max_id_length$} | {:<max_type_length$} | {:<max_t_name_length$} | {:>max_amount_length$} | {:<max_date_length$} | {:<max_cat_length$} | {:<max_classed_by$} |",
+            s.transaction.fitid.as_str(),
+            s.transaction.transaction_type.as_str(),
+            s.transaction.name.as_deref().unwrap_or(""),
+            s.transaction.amount.to_string(),
+            s.transaction.date.format("%Y-%m-%d").to_string(),
+            cat,
+            classed
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum TransactionType {
     Debit,
     Credit,
@@ -77,6 +142,32 @@ impl TransactionType {
         match self {
             TransactionType::Credit => "CREDIT",
             TransactionType::Debit => "DEBIT",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassifiedBy {
+    Rule,
+    Manual,
+}
+
+impl ClassifiedBy {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ClassifiedBy::Rule => "rule",
+            ClassifiedBy::Manual => "manual",
+        }
+    }
+}
+
+impl std::str::FromStr for ClassifiedBy {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "rule" => Ok(ClassifiedBy::Rule),
+            "manual" => Ok(ClassifiedBy::Manual),
+            other => Err(format!("Unknown classification type : {}", other)),
         }
     }
 }

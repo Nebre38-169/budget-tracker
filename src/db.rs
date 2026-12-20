@@ -1,10 +1,12 @@
 use crate::{
     amount::Amount,
-    category::{NewRule, Rule, SearchIn},
-    transaction::{Fitid, Transaction as BankTransaction, TransactionType},
+    category::{Behavior, BudgetGroup, Category, NewRule, Rule, SearchIn, find_rule},
+    transaction::{
+        ClassifiedBy, Fitid, SortedTransaction, Transaction as BankTransaction, TransactionType,
+    },
 };
 use chrono::NaiveDate;
-use rusqlite::{Connection, named_params};
+use rusqlite::{Connection, OptionalExtension, named_params};
 use std::{path::Path, str::FromStr};
 
 const MIGRATIONS: &[&str] = &[
@@ -33,7 +35,7 @@ const MIGRATIONS: &[&str] = &[
         ALTER TABLE transactions ADD COLUMN classified_by TEXT CHECK (classified_by IN ('rule','manual'));",
     "INSERT INTO categories (budget_group, name, behavior) VALUES
         ('FixedCharge', 'Loyer', 'Punctual'),
-        ('FixedCharge', 'Électricité', 'Punctual'),
+        ('FixedCharge', 'Electricite', 'Punctual'),
         ('FixedCharge', 'Frais bancaires', 'Punctual'),
         ('FixedCharge', 'Assurance', 'Punctual'),
         ('FixedCharge', 'Internet', 'Punctual'),
@@ -42,6 +44,7 @@ const MIGRATIONS: &[&str] = &[
         ('Salary', 'Salaire', 'Punctual'),
         ('Saving', 'Épargne', 'Punctual'),
         ('Extra', 'Extra', 'Spread')",
+    "CREATE UNIQUE INDEX rules_unique ON rules(motif,places,IFNULL(direction,''))"
 ];
 
 pub fn open(path: &Path) -> Result<Connection, String> {
@@ -102,29 +105,38 @@ pub fn import_transactions(
     Ok((inserted, duplicate))
 }
 
-pub fn list_transactions(conn: &Connection) -> Result<Vec<BankTransaction>, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT fitid,type,amount,date,check_num,name,memo FROM transactions ORDER BY date,id",
-        )
-        .map_err(|err| format!("Error while preparing transactions: {}", err))?;
-    let rows: Vec<RawTransaction> = stmt
+pub fn list_full_transactions(conn: &Connection) -> Result<Vec<SortedTransaction>, String> {
+    let mut stmt = conn.prepare(
+        "SELECT fitid,type,amount,date,check_num,name,memo,category,classified_by FROM transactions ORDER BY date,id"
+    ).map_err(|err| format!("Error while preparing transaction: {}", err))?;
+    let rows: Vec<(RawTransaction, Option<i64>, Option<String>)> = stmt
         .query_map([], |row| {
-            Ok(RawTransaction {
-                fitid: row.get(0)?,
-                t_type: row.get(1)?,
-                amount: row.get(2)?,
-                date: row.get(3)?,
-                check_num: row.get(4)?,
-                name: row.get(5)?,
-                memo: row.get(6)?,
-            })
+            Ok((
+                RawTransaction {
+                    fitid: row.get(0)?,
+                    t_type: row.get(1)?,
+                    amount: row.get(2)?,
+                    date: row.get(3)?,
+                    check_num: row.get(4)?,
+                    name: row.get(5)?,
+                    memo: row.get(6)?,
+                },
+                row.get(7)?,
+                row.get(8)?,
+            ))
         })
         .map_err(|err| format!("Error while querying transactions: {}", err))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| format!("Error while reading transaction row: {}", err))?;
     rows.into_iter()
-        .map(RawTransaction::into_bank_transaction)
+        .map(|data| {
+            let classified_by = data.2.map(|s| ClassifiedBy::from_str(&s)).transpose()?;
+            Ok(SortedTransaction {
+                transaction: data.0.into_bank_transaction()?,
+                category: data.1,
+                classified_by,
+            })
+        })
         .collect()
 }
 
@@ -205,6 +217,74 @@ pub fn list_rules(conn: &Connection) -> Result<Vec<Rule>, String> {
         .collect()
 }
 
+pub fn apply_rules(conn: &mut Connection) -> Result<usize, String> {
+    let tx = conn
+        .transaction()
+        .map_err(|err| format!("Failed to create transaction : {}", err))?;
+    let rules = list_rules(&tx)?;
+    let unclassified = list_unclassified_transactions(&tx)?;
+    let mut classed = 0;
+    for (id, t) in unclassified {
+        if let Some(r) = find_rule(&t, &rules) {
+            let result = classify_by_rule(&tx, id, r.category_id)?;
+            if result {
+                classed += 1;
+            }
+        }
+    }
+    tx.commit()
+        .map_err(|err| format!("Failed during commit: {}", err))?;
+    Ok(classed)
+}
+
+fn classify_by_rule(conn: &Connection, id: i64, category: i64) -> Result<bool, String> {
+    let result = conn.execute(
+        "UPDATE  transactions SET category = :category_id, classified_by = :classified_by WHERE id=:id AND classified_by is NULL",
+        named_params! {":category_id": category, ":classified_by": ClassifiedBy::Rule.as_str(), ":id":id})
+        .map_err(|err| format!("Error during update of transaction {} : {}", id, err))?;
+    Ok(result > 0)
+}
+
+pub fn get_category_id(conn: &Connection, category_name: &str) -> Result<i64, String> {
+    let cat_id: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM categories WHERE name=:name ",
+            named_params! {":name": category_name},
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|err| {
+            format!(
+                "Error while requesting category name {} : {}",
+                category_name, err
+            )
+        })?;
+    cat_id.ok_or_else(|| format!("No category with name {}", category_name))
+}
+
+pub fn list_categories(conn: &Connection) -> Result<Vec<Category>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id,budget_group,name,behavior FROM categories ORDER BY id")
+        .map_err(|err| format!("Error while preparing request for categories : {}", err))?;
+    let rows: Vec<(i64, String, String, String)> = stmt
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .map_err(|err| format!("Error while requesting categories {}", err))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| format!("Error while reading categories : {}", err))?;
+    rows.into_iter()
+        .map(|r| {
+            Ok(Category {
+                id: r.0,
+                budget_group: BudgetGroup::from_str(&r.1)?,
+                name: r.2,
+                behavior: Behavior::from_str(&r.3)?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()
+}
+
 struct RawTransaction {
     fitid: String,
     t_type: String,
@@ -218,7 +298,7 @@ struct RawTransaction {
 impl RawTransaction {
     fn into_bank_transaction(self) -> Result<BankTransaction, String> {
         Ok(BankTransaction {
-            transaction_type: TransactionType::from_str(&self.t_type.as_str())?,
+            transaction_type: TransactionType::from_str(self.t_type.as_str())?,
             date: self.date,
             amount: Amount::from_cents(self.amount),
             fitid: Fitid::new(self.fitid)?,

@@ -60,7 +60,7 @@ impl Behavior {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum SearchIn {
     Name,
     Memo,
@@ -94,6 +94,43 @@ pub struct Category {
     pub budget_group: BudgetGroup,
     pub name: String,
     pub behavior: Behavior,
+}
+
+pub fn display_categories(categories: &[Category]) {
+    let cat_max_length = categories
+        .iter()
+        .map(|c| c.name.chars().count())
+        .max()
+        .unwrap_or(10);
+    let group_max_length = categories
+        .iter()
+        .map(|c| c.budget_group.as_str().chars().count())
+        .max()
+        .unwrap_or(15)
+        .max("Budget Group".chars().count());
+    let id_max_length = categories
+        .iter()
+        .map(|c| c.id.to_string().chars().count())
+        .max()
+        .unwrap_or(4);
+    let behavior_max_length = categories
+        .iter()
+        .map(|c| c.behavior.as_str().chars().count())
+        .max()
+        .unwrap_or(10);
+    println!(
+        "| {:<id_max_length$} | {:<group_max_length$} | {:<cat_max_length$} | {:<behavior_max_length$} |",
+        "ID", "Budget Group", "Name", "Behavior"
+    );
+    for c in categories {
+        println!(
+            "| {:<id_max_length$} | {:<group_max_length$} | {:<cat_max_length$} | {:<behavior_max_length$} |",
+            c.id.to_string(),
+            c.budget_group.as_str(),
+            c.name,
+            c.behavior.as_str()
+        );
+    }
 }
 
 pub struct NewRule {
@@ -172,6 +209,42 @@ fn motif_match(name: &str, memo: &str, rule: &Rule) -> bool {
         SearchIn::Name => name.contains(&rule.motif),
         SearchIn::Memo => memo.contains(&rule.motif),
         SearchIn::Both => name.contains(&rule.motif) || memo.contains(&rule.motif),
+    }
+}
+
+pub fn display_rules(rules: &[Rule], categories: &[Category]) {
+    let motif_max_length = rules
+        .iter()
+        .map(|r| r.motif.chars().count())
+        .max()
+        .unwrap_or(10)
+        .max("Motif".chars().count());
+    let category_max_length = categories
+        .iter()
+        .map(|c| c.name.chars().count())
+        .max()
+        .unwrap_or("category".chars().count())
+        .max("Category".chars().count());
+    let search_in_length = "Search In".chars().count();
+    let t_type_length = "TransactionType".chars().count();
+    println!(
+        "| {:<motif_max_length$} | {:<search_in_length$} | TransactionType | {:<category_max_length$} |",
+        "Motif", "Search In", "Category"
+    );
+    for r in rules {
+        let cat_names = categories
+            .iter()
+            .find(|c| c.id == r.category_id)
+            .map(|c| c.name.as_str())
+            .unwrap_or("Unknown");
+        let direction = r.direction.map_or("None", |f| f.as_str());
+        println!(
+            "| {:<motif_max_length$} | {:<search_in_length$} | {:<t_type_length$} | {:<category_max_length$} |",
+            r.motif,
+            r.search_in.as_str(),
+            direction,
+            cat_names
+        )
     }
 }
 
