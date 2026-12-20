@@ -418,6 +418,28 @@ pub fn remove_category(
     Ok((declassified, classified))
 }
 
+pub fn insert_category(
+    conn: &Connection,
+    name: &str,
+    budget_group: BudgetGroup,
+    behavior: Behavior,
+) -> Result<Category, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(format!("A category can not have an empty name"));
+    }
+    conn.execute("INSERT INTO categories (budget_group,name,behavior) VALUES (:budget_group,:name,:behavior)",
+    named_params! {":budget_group": budget_group.as_str(), ":name":name,":behavior": behavior.as_str()})
+    .map_err(|err| format!("Error while inserting new category : {}", err))?;
+    let id = conn.last_insert_rowid();
+    Ok(Category {
+        id,
+        budget_group,
+        name: name.to_string(),
+        behavior,
+    })
+}
+
 struct RawTransaction {
     fitid: String,
     t_type: String,

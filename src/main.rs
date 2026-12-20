@@ -2,12 +2,14 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use dialoguer::{Confirm, Input, Select};
 use std::path::{Path, PathBuf};
 
-use crate::category::{NewRule, SearchIn, display_categories, display_rules};
+use crate::category::{
+    Behavior, BudgetGroup, NewRule, SearchIn, display_categories, display_rules,
+};
 use crate::db::{
     apply_rules, classify_by_hand, count_transaction_by_category, get_category, get_category_id,
-    get_rule_by_id, get_transaction_by_fitid, import_transactions, insert_rule, list_categories,
-    list_full_transactions, list_rules, list_unclassified_transactions, open, remove_category,
-    remove_rule,
+    get_rule_by_id, get_transaction_by_fitid, import_transactions, insert_category, insert_rule,
+    list_categories, list_full_transactions, list_rules, list_unclassified_transactions, open,
+    remove_category, remove_rule,
 };
 use crate::ofx::{read_ofx, read_transaction, split_transaction};
 use crate::transaction::{TransactionType, display_transaction, display_unsorted_transaction};
@@ -83,8 +85,14 @@ fn main() -> Result<(), String> {
             }
         },
         Command::Categories { action } => match action {
-            CategoryAction::Add => {
-                println!("Not available right now");
+            CategoryAction::Add {
+                name,
+                group,
+                behavior,
+            } => {
+                let conn = open(Path::new(DB_PATH))?;
+                let cat = insert_category(&conn, &name, group, behavior)?;
+                println!("Added category : {}.", cat.name);
                 Ok(())
             }
             CategoryAction::Remove { name } => {
@@ -262,7 +270,14 @@ struct ImportArgs {
 #[derive(Subcommand)]
 enum CategoryAction {
     ///Add category
-    Add,
+    Add {
+        ///Name of the category
+        name: String,
+        ///Budget group for the category
+        group: BudgetGroup,
+        ///Behavior for the category
+        behavior: Behavior,
+    },
     ///Remove category
     Remove {
         ///Name of category

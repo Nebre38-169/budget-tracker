@@ -979,3 +979,61 @@ fn remove_category_other_category_untouched() {
         "Manual classification was modified"
     );
 }
+
+// insert_category(conn: &Connection, name: &str, budget_group: BudgetGroup, behavior: Behavior)
+//     -> Result<Category, String>
+
+#[test]
+fn inserted_category_listed() {
+    let conn = test_db();
+    let c = insert_category(&conn, "Cinema", BudgetGroup::Extra, Behavior::Spread).unwrap();
+
+    let categories = list_categories(&conn).unwrap();
+    assert_eq!(categories.len(), 11, "Category was not inserted");
+    let read = categories
+        .iter()
+        .find(|cat| cat.id == c.id)
+        .expect("No category with returned id");
+    assert_eq!(read.name, "Cinema", "Wrong name");
+    assert_eq!(read.budget_group, BudgetGroup::Extra, "Wrong budget group");
+    assert_eq!(read.behavior, Behavior::Spread, "Wrong behavior");
+}
+
+#[test]
+fn inserted_category_trimmed() {
+    let conn = test_db();
+    let c = insert_category(&conn, "  Cinema  ", BudgetGroup::Extra, Behavior::Spread).unwrap();
+    assert_eq!(c.name, "Cinema", "Returned name was not trimmed");
+    assert_eq!(
+        get_category_id(&conn, "Cinema").unwrap(),
+        c.id,
+        "Name was not trimmed in base"
+    );
+}
+
+#[test]
+fn duplicate_category_rejected() {
+    let conn = test_db();
+    assert!(
+        insert_category(&conn, "Courses", BudgetGroup::FixedCharge, Behavior::Spread).is_err(),
+        "Inserted a category with an existing name"
+    );
+    assert!(
+        insert_category(&conn, " Courses ", BudgetGroup::FixedCharge, Behavior::Spread).is_err(),
+        "Inserted an existing name surrounded by spaces"
+    );
+    assert_eq!(list_categories(&conn).unwrap().len(), 10);
+}
+
+#[test]
+fn empty_category_rejected() {
+    let conn = test_db();
+    for name in ["", "   "] {
+        assert!(
+            insert_category(&conn, name, BudgetGroup::Extra, Behavior::Spread).is_err(),
+            "Inserted category with empty name {:?}",
+            name
+        );
+    }
+    assert_eq!(list_categories(&conn).unwrap().len(), 10);
+}

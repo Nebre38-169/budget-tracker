@@ -2,7 +2,7 @@ use std::{cmp::Reverse, fmt};
 
 use crate::transaction::{Transaction, TransactionType};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum BudgetGroup {
     Salary,
     FixedCharge,
@@ -34,7 +34,7 @@ impl BudgetGroup {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Behavior {
     Punctual,
     Spread,

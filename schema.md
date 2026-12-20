@@ -54,7 +54,7 @@ Toutes les tables sont en `STRICT`. Les clés étrangères sont activées à cha
 - `places` : `CHECK (places IN ('Name', 'Memo', 'Both'))`.
 - `direction` : `CHECK (direction IN ('DEBIT', 'CREDIT'))`, `NULL` autorisé.
 - `category` est `NOT NULL` → `categories(id)` avec `ON DELETE CASCADE` : supprimer une catégorie supprime ses règles.
-- `UNIQUE (motif, places, direction)`. Attention : deux `NULL` sont considérés différents, donc deux règles identiques avec `direction` à `NULL` sont acceptées.
+- Unicité d'une règle : index unique `rules_unique` sur `(motif, places, IFNULL(direction, ''))` (migration 4). L'`IFNULL` est nécessaire car SQLite considère deux `NULL` comme différents : avec seulement la contrainte `UNIQUE (motif, places, direction)` de la migration 2, deux règles identiques avec `direction` à `NULL` étaient acceptées.
 - Correspondance : insensible à la casse ; la règle au motif le plus long gagne, puis le plus petit `id` en cas d'égalité.
 
 ## Versions (`PRAGMA user_version`)
@@ -64,3 +64,4 @@ Toutes les tables sont en `STRICT`. Les clés étrangères sont activées à cha
 | 1 | table `transactions` |
 | 2 | tables `categories` et `rules`, colonnes `category` et `classified_by` sur `transactions` |
 | 3 | 10 catégories de départ |
+| 4 | index unique `rules_unique` sur `rules (motif, places, IFNULL(direction, ''))` |
