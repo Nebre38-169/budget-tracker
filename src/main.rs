@@ -18,6 +18,7 @@ mod amount;
 mod category;
 mod db;
 mod ofx;
+mod period;
 mod transaction;
 
 const DB_PATH: &str = "database.db";
