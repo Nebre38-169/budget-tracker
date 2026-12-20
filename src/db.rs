@@ -175,6 +175,27 @@ pub fn list_unclassified_transactions(
         .collect()
 }
 
+pub fn get_transaction_by_fitid(conn: &Connection, fitid: &str) -> Result<BankTransaction, String> {
+    let raw = conn
+        .query_row(
+            "SELECT fitid,type,amount,date,check_num,name,memo FROM transactions WHERE fitid=:fitid", 
+            named_params! {":fitid": fitid}, 
+            |row| Ok(RawTransaction{
+                fitid: row.get(0)?,
+                t_type: row.get(1)?,
+                    amount: row.get(2)?,
+                    date: row.get(3)?,
+                    check_num: row.get(4)?,
+                    name: row.get(5)?,
+                    memo: row.get(6)?,
+            }))
+        .optional()
+        .map_err(|err| format!("Error while requesting transaction {} : {}",fitid,err))?;
+    raw.map(RawTransaction::into_bank_transaction)
+        .transpose()?
+        .ok_or_else(|| format!("Transaction {} not found", fitid))
+}
+
 pub fn insert_rule(conn: &Connection, r: NewRule) -> Result<Rule, String> {
     conn.execute("INSERT INTO rules (motif,places,direction,category) 
     VALUES(:motif,:places,:direction,:category)", named_params! {":motif" : r.motif(), ":places": r.search_in().as_str(), ":direction": r.direction().map(|s| s.as_str()), ":category": r.category() })
@@ -242,6 +263,14 @@ fn classify_by_rule(conn: &Connection, id: i64, category: i64) -> Result<bool, S
         "UPDATE  transactions SET category = :category_id, classified_by = :classified_by WHERE id=:id AND classified_by is NULL",
         named_params! {":category_id": category, ":classified_by": ClassifiedBy::Rule.as_str(), ":id":id})
         .map_err(|err| format!("Error during update of transaction {} : {}", id, err))?;
+    Ok(result > 0)
+}
+
+pub fn classify_by_hand(conn: &Connection, fitid: &str, category: i64) -> Result<bool, String> {
+    let result = conn.execute(
+        "UPDATE transactions SET category = :category_id, classified_by = :classified_by WHERE fitid = :fitid", 
+        named_params! { ":category_id": category, ":classified_by": ClassifiedBy::Manual.as_str(), ":fitid": fitid})
+        .map_err(|err| format!("Error during update of transaction {} : {}", fitid, err))?;
     Ok(result > 0)
 }
 

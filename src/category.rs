@@ -1,4 +1,4 @@
-use std::cmp::Reverse;
+use std::{cmp::Reverse, fmt};
 
 use crate::transaction::{Transaction, TransactionType};
 
@@ -169,6 +169,21 @@ impl NewRule {
     }
     pub fn direction(&self) -> Option<TransactionType> {
         self.direction
+    }
+}
+
+impl fmt::Display for NewRule {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self.direction {
+            Some(d) => write!(
+                f,
+                "find '{}' in {} for transaction {}",
+                self.motif,
+                self.search_in.as_str(),
+                d.as_str()
+            ),
+            None => write!(f, "find '{}' in {}", self.motif, self.search_in.as_str()),
+        }
     }
 }
 

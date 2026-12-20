@@ -1,13 +1,15 @@
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use dialoguer::{Confirm, Input, Select};
 use std::path::{Path, PathBuf};
 
 use crate::category::{NewRule, SearchIn, display_categories, display_rules};
 use crate::db::{
-    apply_rules, get_category_id, import_transactions, insert_rule, list_categories,
-    list_full_transactions, list_rules, open,
+    apply_rules, classify_by_hand, get_category_id, get_transaction_by_fitid, import_transactions,
+    insert_rule, list_categories, list_full_transactions, list_rules,
+    list_unclassified_transactions, open,
 };
 use crate::ofx::{read_ofx, read_transaction, split_transaction};
-use crate::transaction::{TransactionType, display_transaction};
+use crate::transaction::{TransactionType, display_transaction, display_unsorted_transaction};
 
 mod amount;
 mod category;
@@ -39,8 +41,14 @@ fn main() -> Result<(), String> {
             Ok(())
         }
         Command::List { action } => match action {
-            ListAction::Transactions => {
+            ListAction::Transactions(args) => {
                 let conn = open(Path::new(DB_PATH))?;
+                if args.unclassified {
+                    let reads = list_unclassified_transactions(&conn)?;
+                    let reads: Vec<_> = reads.into_iter().map(|t| t.1).collect();
+                    display_unsorted_transaction(&reads);
+                    return Ok(());
+                }
                 let reads = list_full_transactions(&conn)?;
                 let categories = list_categories(&conn)?;
                 println!("Transaction in database :");
@@ -91,6 +99,64 @@ fn main() -> Result<(), String> {
                 Ok(())
             }
         },
+        Command::Classify(args) => {
+            let mut conn = open(Path::new(DB_PATH))?;
+            let cat_id = get_category_id(&conn, args.category.trim())?;
+            if !classify_by_hand(&conn, &args.fitid, cat_id)? {
+                println!("Was not able to find transaction {}", args.fitid);
+                return Ok(());
+            }
+            if !Confirm::new()
+                .with_prompt("Do you want to add new rule based on this ?")
+                .default(true)
+                .interact()
+                .map_err(|err| err.to_string())?
+            {
+                println!("No rule was created. Done.");
+                return Ok(());
+            }
+            let t = get_transaction_by_fitid(&conn, &args.fitid)?;
+            let motif_proposal: String = t.name.or(t.memo).unwrap_or_default();
+            let motif: String = Input::new()
+                .with_prompt("Motif to find :")
+                .with_initial_text(motif_proposal)
+                .interact_text()
+                .map_err(|err| err.to_string())?;
+            let searches = SearchIn::value_variants();
+            let libelees: Vec<&str> = searches.iter().map(|g| g.as_str()).collect();
+            let i = Select::new()
+                .with_prompt("Look for motif in ")
+                .items(&libelees)
+                .default(2)
+                .interact()
+                .map_err(|err| err.to_string())?;
+            let types_options = [
+                Some(TransactionType::Credit),
+                Some(TransactionType::Debit),
+                None,
+            ];
+            let libelees = ["CREDIT", "DEBIT", "Both"];
+            let j = Select::new()
+                .with_prompt("Transaction type ?")
+                .items(&libelees)
+                .default(2)
+                .interact()
+                .map_err(|err| err.to_string())?;
+            let nr = NewRule::new(&motif, searches[i], cat_id, types_options[j])?;
+            if !Confirm::new()
+                .with_prompt(format!("Are you sure you want to add new rule : {}", nr))
+                .default(true)
+                .interact()
+                .map_err(|err| err.to_string())?
+            {
+                println!("Rule not inserted. Done");
+                return Ok(());
+            }
+            insert_rule(&conn, nr)?;
+            let sorted = apply_rules(&mut conn)?;
+            println!("New rule created. {} transactions sorted", sorted);
+            Ok(())
+        }
     }
 }
 
@@ -115,6 +181,8 @@ enum Command {
         #[command(subcommand)]
         action: RuleAction,
     },
+    ///Class transaction manually
+    Classify(ClassifyArgs),
 }
 
 #[derive(Args)]
@@ -142,9 +210,24 @@ enum RuleAction {
 #[derive(Subcommand)]
 enum ListAction {
     ///List transactions
-    Transactions,
+    Transactions(TransactionListArgs),
     ///List categories
     Categories,
     ///List rules
     Rules,
+}
+
+#[derive(Args)]
+struct TransactionListArgs {
+    ///Print only unsorted transactions
+    #[arg(long)]
+    unclassified: bool,
+}
+
+#[derive(Args)]
+struct ClassifyArgs {
+    ///FITID of the transaction
+    fitid: String,
+    ///Name of category to class transaction in
+    category: String,
 }

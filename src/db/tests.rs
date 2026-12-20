@@ -588,3 +588,111 @@ fn get_category() {
         "Unable to raise Error for non existing category"
     );
 }
+
+fn read_classification(conn: &Connection, fitid: &str) -> (Option<i64>, Option<String>) {
+    conn.query_row(
+        "SELECT category,classified_by FROM transactions WHERE fitid=:fitid",
+        named_params! {":fitid": fitid},
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .unwrap()
+}
+
+#[test]
+fn get_existing_transaction_by_fitid() {
+    let conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+
+    let read = get_transaction_by_fitid(&conn, t.fitid.as_str()).unwrap();
+    assert_eq!(read, t, "Transaction read is not the same as inserted");
+}
+
+#[test]
+fn get_unknown_transaction_by_fitid() {
+    let conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+
+    assert!(
+        get_transaction_by_fitid(&conn, "UNKNOWN").is_err(),
+        "Found a transaction with unknown fitid"
+    );
+}
+
+#[test]
+fn classify_by_hand_unknown_fitid() {
+    let conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+
+    assert!(
+        !classify_by_hand(&conn, "UNKNOWN", 1).unwrap(),
+        "Reported a classification for unknown fitid"
+    );
+    let (category, classified_by) = read_classification(&conn, t.fitid.as_str());
+    assert_eq!(category, None, "Classified another transaction");
+    assert_eq!(classified_by, None, "Classified another transaction");
+}
+
+#[test]
+fn classify_by_hand_unclassified_transaction() {
+    let conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+
+    assert!(
+        classify_by_hand(&conn, t.fitid.as_str(), 2).unwrap(),
+        "Unable to classify transaction"
+    );
+    let (category, classified_by) = read_classification(&conn, t.fitid.as_str());
+    assert_eq!(category, Some(2), "Wrong category");
+    assert_eq!(
+        classified_by.as_deref(),
+        Some(ClassifiedBy::Manual.as_str()),
+        "Wrong classified_by"
+    );
+}
+
+#[test]
+fn classify_by_hand_overrides_rule() {
+    let mut conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+    insert_rule(
+        &conn,
+        NewRule::new("Boulangerie", SearchIn::Both, 1, None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(apply_rules(&mut conn).unwrap(), 1, "Rule was not applied");
+
+    assert!(
+        classify_by_hand(&conn, t.fitid.as_str(), 2).unwrap(),
+        "Unable to reclassify transaction sorted by rule"
+    );
+    let (category, classified_by) = read_classification(&conn, t.fitid.as_str());
+    assert_eq!(category, Some(2), "Rule category was not overridden");
+    assert_eq!(
+        classified_by.as_deref(),
+        Some(ClassifiedBy::Manual.as_str()),
+        "classified_by is still 'rule'"
+    );
+
+    assert_eq!(
+        apply_rules(&mut conn).unwrap(),
+        0,
+        "Rule overwrote manual classification"
+    );
+}
+
+#[test]
+fn classify_by_hand_unknown_category() {
+    let conn = test_db();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+
+    assert!(
+        classify_by_hand(&conn, t.fitid.as_str(), 999).is_err(),
+        "Accepted classification with unknown category"
+    );
+}

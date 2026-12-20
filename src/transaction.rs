@@ -120,6 +120,41 @@ pub fn display_transaction(transactions: &Vec<SortedTransaction>, categories: &[
     }
 }
 
+pub fn display_unsorted_transaction(t: &[Transaction]) {
+    let max_t_name_length = t
+        .iter()
+        .map(|t| t.name.as_deref().unwrap_or("No name").chars().count())
+        .max()
+        .unwrap_or(10)
+        .max("Name".chars().count());
+    let max_id_length = t
+        .iter()
+        .map(|data| data.fitid.as_str().chars().count())
+        .max()
+        .unwrap_or(10);
+    let max_type_length = 10;
+    let max_amount_length = t
+        .iter()
+        .map(|data| data.amount.to_string().chars().count())
+        .max()
+        .unwrap_or(10);
+    let max_date_length = 10;
+    println!(
+        "| {:<max_id_length$} | {:<max_type_length$} | {:<max_t_name_length$} | {:<max_amount_length$} | {:<max_date_length$} |",
+        "FITID", "Type", "Name", "Amount", "Date"
+    );
+    for s in t {
+        println!(
+            "| {:<max_id_length$} | {:<max_type_length$} | {:<max_t_name_length$} | {:>max_amount_length$} | {:<max_date_length$} |",
+            s.fitid.as_str(),
+            s.transaction_type.as_str(),
+            s.name.as_deref().unwrap_or(""),
+            s.amount.to_string(),
+            s.date.format("%Y-%m-%d").to_string(),
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum TransactionType {
     Debit,
