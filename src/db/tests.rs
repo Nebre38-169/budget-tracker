@@ -841,3 +841,141 @@ fn remove_rule_other_category_untouched() {
     let (category, _) = read_classification(&conn, t_test.fitid.as_str());
     assert_eq!(category, None, "Transaction was not unclassified");
 }
+
+// remove_category(conn: &mut Connection, category_name: &str) -> Result<(usize, usize), String>
+// returns (unclassified, reclassified)
+
+#[test]
+fn remove_unknown_category() {
+    let mut conn = test_db();
+    assert!(
+        remove_category(&mut conn, "Unknown").is_err(),
+        "Removed a category that does not exist"
+    );
+    assert_eq!(
+        list_categories(&conn).unwrap().len(),
+        10,
+        "A category was removed"
+    );
+}
+
+#[test]
+fn removed_category_not_listed() {
+    let mut conn = test_db();
+    remove_category(&mut conn, "Extra").unwrap();
+
+    let categories = list_categories(&conn).unwrap();
+    assert_eq!(categories.len(), 9, "Category was not removed");
+    assert!(
+        categories.iter().all(|c| c.name != "Extra"),
+        "Removed category is still listed"
+    );
+}
+
+#[test]
+fn remove_category_removes_its_rules() {
+    let mut conn = test_db();
+    let courses = get_category_id(&conn, "Courses").unwrap();
+    let extra = get_category_id(&conn, "Extra").unwrap();
+    insert_rule(
+        &conn,
+        NewRule::new("carrefour", SearchIn::Both, courses, None).unwrap(),
+    )
+    .unwrap();
+    let r_extra = insert_rule(
+        &conn,
+        NewRule::new("cinema", SearchIn::Both, extra, None).unwrap(),
+    )
+    .unwrap();
+
+    remove_category(&mut conn, "Courses").unwrap();
+
+    let rules = list_rules(&conn).unwrap();
+    assert_eq!(rules, vec![r_extra], "Rules of removed category are left");
+}
+
+#[test]
+fn remove_category_unclassifies_manual_and_rule() {
+    let mut conn = test_db();
+    let courses = get_category_id(&conn, "Courses").unwrap();
+    let t_manual = read_transaction(TRANSACTION_1).unwrap();
+    let t_rule = read_transaction(TRANSACTION_2).unwrap();
+    insert_transaction(&conn, &t_manual).unwrap();
+    insert_transaction(&conn, &t_rule).unwrap();
+    classify_by_hand(&conn, t_manual.fitid.as_str(), courses).unwrap();
+    insert_rule(
+        &conn,
+        NewRule::new("boulangerie", SearchIn::Both, courses, None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(apply_rules(&mut conn).unwrap(), 1, "Rule was not applied");
+
+    let (unclassified, reclassified) = remove_category(&mut conn, "Courses").unwrap();
+    assert_eq!(unclassified, 2, "Wrong number of unclassified transactions");
+    assert_eq!(reclassified, 0, "Reclassified with a removed rule");
+
+    for t in [&t_manual, &t_rule] {
+        let (category, classified_by) = read_classification(&conn, t.fitid.as_str());
+        assert_eq!(category, None, "Category of {} was not removed", t.fitid);
+        assert_eq!(
+            classified_by, None,
+            "classified_by of {} was not removed",
+            t.fitid
+        );
+    }
+}
+
+#[test]
+fn remove_category_reclassified_by_other_category_rule() {
+    let mut conn = test_db();
+    let courses = get_category_id(&conn, "Courses").unwrap();
+    let extra = get_category_id(&conn, "Extra").unwrap();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+    // The longest motif wins: "boulangerie test" classifies in Courses
+    insert_rule(
+        &conn,
+        NewRule::new("boulangerie test", SearchIn::Both, courses, None).unwrap(),
+    )
+    .unwrap();
+    insert_rule(
+        &conn,
+        NewRule::new("boulangerie", SearchIn::Both, extra, None).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(apply_rules(&mut conn).unwrap(), 1, "Rule was not applied");
+    assert_eq!(read_classification(&conn, t.fitid.as_str()).0, Some(courses));
+
+    let (unclassified, reclassified) = remove_category(&mut conn, "Courses").unwrap();
+    assert_eq!(unclassified, 1, "Wrong number of unclassified transactions");
+    assert_eq!(reclassified, 1, "Transaction was not reclassified");
+
+    let (category, classified_by) = read_classification(&conn, t.fitid.as_str());
+    assert_eq!(category, Some(extra), "Not reclassified in other category");
+    assert_eq!(
+        classified_by.as_deref(),
+        Some(ClassifiedBy::Rule.as_str()),
+        "Transaction is not classified by rule"
+    );
+}
+
+#[test]
+fn remove_category_other_category_untouched() {
+    let mut conn = test_db();
+    let extra = get_category_id(&conn, "Extra").unwrap();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+    classify_by_hand(&conn, t.fitid.as_str(), extra).unwrap();
+
+    let (unclassified, reclassified) = remove_category(&mut conn, "Courses").unwrap();
+    assert_eq!(unclassified, 0, "Transaction of other category was unclassified");
+    assert_eq!(reclassified, 0);
+
+    let (category, classified_by) = read_classification(&conn, t.fitid.as_str());
+    assert_eq!(category, Some(extra), "Other category transaction was modified");
+    assert_eq!(
+        classified_by.as_deref(),
+        Some(ClassifiedBy::Manual.as_str()),
+        "Manual classification was modified"
+    );
+}

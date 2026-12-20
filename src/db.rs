@@ -318,6 +318,58 @@ pub fn get_category_id(conn: &Connection, category_name: &str) -> Result<i64, St
     cat_id.ok_or_else(|| format!("No category with name {}", category_name))
 }
 
+pub fn get_category(conn: &Connection, category_name: &str) -> Result<Category, String> {
+    let raw_cat: Option<(i64, String, String, String)> = conn
+        .query_row(
+            "SELECT id,budget_group,name,behavior FROM categories WHERE name=:name ",
+            named_params! {":name": category_name},
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()
+        .map_err(|err| {
+            format!(
+                "Error while requesting category name {} : {}",
+                category_name, err
+            )
+        })?;
+    raw_cat
+        .map(|c| -> Result<Category, String> {
+            Ok(Category {
+                id: c.0,
+                budget_group: BudgetGroup::from_str(&c.1)?,
+                name: c.2,
+                behavior: Behavior::from_str(&c.3)?,
+            })
+        })
+        .transpose()?
+        .ok_or_else(|| format!("No category with name {}", category_name))
+}
+
+pub fn count_transaction_by_category(
+    conn: &Connection,
+    category_name: &str,
+) -> Result<usize, String> {
+    let cat_id = get_category_id(conn, category_name)?;
+    let count: i64 = conn
+        .query_one(
+            "SELECT COUNT(id) FROM transactions WHERE category=:id",
+            named_params! {":id": cat_id},
+            |row| row.get(0),
+        )
+        .map_err(|err| {
+            format!(
+                "Error while counting transactions of category {} : {}",
+                category_name, err
+            )
+        })?;
+    usize::try_from(count).map_err(|err| {
+        format!(
+            "Error while converting transaction count for category {} : {}",
+            category_name, err
+        )
+    })
+}
+
 pub fn list_categories(conn: &Connection) -> Result<Vec<Category>, String> {
     let mut stmt = conn
         .prepare("SELECT id,budget_group,name,behavior FROM categories ORDER BY id")
@@ -339,6 +391,31 @@ pub fn list_categories(conn: &Connection) -> Result<Vec<Category>, String> {
             })
         })
         .collect::<Result<Vec<_>, String>>()
+}
+
+pub fn remove_category(
+    conn: &mut Connection,
+    category_name: &str,
+) -> Result<(usize, usize), String> {
+    let tx = conn
+        .transaction()
+        .map_err(|err| format!("Error while creating transaction {}", err))?;
+    let cat_id = get_category_id(&tx, category_name)?;
+    let declassified = tx
+        .execute(
+            "UPDATE transactions SET category=NULL, classified_by=NULL WHERE category=:id",
+            named_params! {":id":cat_id},
+        )
+        .map_err(|err| format!("Error while updating transactions : {}", err))?;
+    tx.execute(
+        "DELETE FROM categories WHERE id=:id",
+        named_params! {":id": cat_id},
+    )
+    .map_err(|err| format!("Error while deleting category : {}", err))?;
+    let classified = classify_unclassified(&tx)?;
+    tx.commit()
+        .map_err(|err| format!("Error while committing category remove : {}", err))?;
+    Ok((declassified, classified))
 }
 
 struct RawTransaction {

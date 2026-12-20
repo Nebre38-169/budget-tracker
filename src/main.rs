@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 
 use crate::category::{NewRule, SearchIn, display_categories, display_rules};
 use crate::db::{
-    apply_rules, classify_by_hand, get_category_id, get_rule_by_id, get_transaction_by_fitid,
-    import_transactions, insert_rule, list_categories, list_full_transactions, list_rules,
-    list_unclassified_transactions, open, remove_rule,
+    apply_rules, classify_by_hand, count_transaction_by_category, get_category, get_category_id,
+    get_rule_by_id, get_transaction_by_fitid, import_transactions, insert_rule, list_categories,
+    list_full_transactions, list_rules, list_unclassified_transactions, open, remove_category,
+    remove_rule,
 };
 use crate::ofx::{read_ofx, read_transaction, split_transaction};
 use crate::transaction::{TransactionType, display_transaction, display_unsorted_transaction};
@@ -78,6 +79,38 @@ fn main() -> Result<(), String> {
                     return Ok(());
                 }
                 display_rules(&rules, &categories);
+                Ok(())
+            }
+        },
+        Command::Categories { action } => match action {
+            CategoryAction::Add => {
+                println!("Not available right now");
+                Ok(())
+            }
+            CategoryAction::Remove { name } => {
+                let mut conn = open(Path::new(DB_PATH))?;
+                let cat = get_category(&conn, &name)?;
+                let affected_transaction = count_transaction_by_category(&conn, &name)?;
+                if !Confirm::new()
+                    .with_prompt(format!(
+                        "Are you sure you want to delete category {} ? It will affect {} transactions",
+                        cat.name,
+                        affected_transaction
+                    ))
+                    .default(false)
+                    .interact()
+                    .map_err(|err| err.to_string())?
+                {
+                    println!("Category was not deleted");
+                    return Ok(());
+                }
+                let (declassified, reclassified) = remove_category(&mut conn, &cat.name)?;
+                println!(
+                    "Category was deleted. {} transactions were declassified, {} transactions were reclassified, leaving {} unclassified",
+                    declassified,
+                    reclassified,
+                    declassified.saturating_sub(reclassified)
+                );
                 Ok(())
             }
         },
@@ -206,10 +239,15 @@ enum Command {
         #[command(subcommand)]
         action: ListAction,
     },
-    ///List, Add and remove rules
+    ///Add and remove rules
     Rules {
         #[command(subcommand)]
         action: RuleAction,
+    },
+    ///Add and remove categories
+    Categories {
+        #[command(subcommand)]
+        action: CategoryAction,
     },
     ///Class transaction manually
     Classify(ClassifyArgs),
@@ -219,6 +257,17 @@ enum Command {
 struct ImportArgs {
     ///Path to ofx file to import
     file: PathBuf,
+}
+
+#[derive(Subcommand)]
+enum CategoryAction {
+    ///Add category
+    Add,
+    ///Remove category
+    Remove {
+        ///Name of category
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
