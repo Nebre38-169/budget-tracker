@@ -221,41 +221,68 @@ pub fn list_rules(conn: &Connection) -> Result<Vec<Rule>, String> {
         .map_err(|err| format!("Error while query rules: {}", err))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| format!("Error while reading rule : {}", err))?;
-    rows.into_iter()
-        .map(|r| {
-            Ok(Rule::from_new_rule(
-                NewRule::new(
-                    r.motif.as_str(),
-                    SearchIn::from_str(&r.places)?,
-                    r.category,
-                    r.direction
-                        .map(|s| TransactionType::from_str(&s))
-                        .transpose()?,
-                )?,
-                r.id,
-            ))
-        })
-        .collect()
+    rows.into_iter().map(|r| r.into_rule()).collect()
+}
+
+pub fn get_rule_by_id(conn: &Connection, rule_id: i64) -> Result<Rule, String> {
+    let rows: Option<RawRule> = conn
+        .query_one(
+            "SELECT id,motif,places,direction,category FROM rules WHERE id=:id",
+            named_params! {":id": rule_id},
+            |row| {
+                Ok(RawRule {
+                    id: row.get(0)?,
+                    motif: row.get(1)?,
+                    places: row.get(2)?,
+                    direction: row.get(3)?,
+                    category: row.get(4)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|err| format!("Error while requesting single rule {} : {}", rule_id, err))?;
+    let r = rows.ok_or_else(|| format!("Rule {} not found", rule_id))?;
+    r.into_rule()
+}
+
+fn classify_unclassified(conn: &Connection) -> Result<usize, String> {
+    let rules = list_rules(conn)?;
+    let unclassified = list_unclassified_transactions(conn)?;
+    let mut classed = 0;
+    for (id, t) in unclassified {
+        if let Some(r) = find_rule(&t, &rules) {
+            let result = classify_by_rule(conn, id, r.category_id)?;
+            if result {
+                classed += 1;
+            }
+        }
+    }
+    Ok(classed)
 }
 
 pub fn apply_rules(conn: &mut Connection) -> Result<usize, String> {
     let tx = conn
         .transaction()
         .map_err(|err| format!("Failed to create transaction : {}", err))?;
-    let rules = list_rules(&tx)?;
-    let unclassified = list_unclassified_transactions(&tx)?;
-    let mut classed = 0;
-    for (id, t) in unclassified {
-        if let Some(r) = find_rule(&t, &rules) {
-            let result = classify_by_rule(&tx, id, r.category_id)?;
-            if result {
-                classed += 1;
-            }
-        }
-    }
+    let classed = classify_unclassified(&tx)?;
     tx.commit()
         .map_err(|err| format!("Failed during commit: {}", err))?;
     Ok(classed)
+}
+
+pub fn remove_rule(conn: &mut Connection, rule_id: i64) -> Result<(usize, usize), String> {
+    let r = get_rule_by_id(conn, rule_id)?;
+    let t = conn
+        .transaction()
+        .map_err(|err| format!("Error while creating transaction : {}", err))?;
+    t.execute("DELETE FROM rules WHERE id=:id", named_params! {":id":r.id})
+        .map_err(|err| format!("Error while deleting rule {} : {}", r.id, err))?;
+    let declassify = t.execute("UPDATE transactions SET category=NULL, classified_by=NULL WHERE category=:category AND classified_by=:classified_by",
+named_params! {":category":r.category_id, ":classified_by": ClassifiedBy::Rule.as_str()}).map_err(|err| format!("Error while updating transactions : {}", err))?;
+    let classify = classify_unclassified(&t)?;
+    t.commit()
+        .map_err(|err| format!("Error while committing remove rule : {}", err))?;
+    Ok((declassify, classify))
 }
 
 fn classify_by_rule(conn: &Connection, id: i64, category: i64) -> Result<bool, String> {
@@ -344,6 +371,20 @@ struct RawRule {
     places: String,
     direction: Option<String>,
     category: i64,
+}
+
+impl RawRule {
+    fn into_rule(self) -> Result<Rule, String> {
+        Ok(Rule::new(
+            self.id,
+            self.motif,
+            SearchIn::from_str(self.places.as_str())?,
+            self.direction
+                .map(|d| TransactionType::from_str(d.as_str()))
+                .transpose()?,
+            self.category,
+        ))
+    }
 }
 
 #[cfg(test)]

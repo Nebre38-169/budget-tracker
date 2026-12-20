@@ -196,6 +196,21 @@ pub struct Rule {
     pub category_id: i64,
 }
 
+impl fmt::Display for Rule {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self.direction {
+            Some(d) => write!(
+                f,
+                "find '{}' in {} for transaction {}",
+                self.motif,
+                self.search_in.as_str(),
+                d.as_str()
+            ),
+            None => write!(f, "find '{}' in {}", self.motif, self.search_in.as_str()),
+        }
+    }
+}
+
 impl Rule {
     pub fn from_new_rule(r: NewRule, id: i64) -> Rule {
         Rule {
@@ -204,6 +219,22 @@ impl Rule {
             search_in: r.search_in,
             direction: r.direction,
             category_id: r.category_id,
+        }
+    }
+
+    pub fn new(
+        id: i64,
+        motif: String,
+        s: SearchIn,
+        direction: Option<TransactionType>,
+        cat_id: i64,
+    ) -> Rule {
+        Rule {
+            id,
+            motif,
+            search_in: s,
+            direction,
+            category_id: cat_id,
         }
     }
 }
@@ -228,6 +259,12 @@ fn motif_match(name: &str, memo: &str, rule: &Rule) -> bool {
 }
 
 pub fn display_rules(rules: &[Rule], categories: &[Category]) {
+    let max_id_length = rules
+        .iter()
+        .map(|r| r.id.to_string().chars().count())
+        .max()
+        .unwrap_or(4)
+        .max(4);
     let motif_max_length = rules
         .iter()
         .map(|r| r.motif.chars().count())
@@ -243,8 +280,8 @@ pub fn display_rules(rules: &[Rule], categories: &[Category]) {
     let search_in_length = "Search In".chars().count();
     let t_type_length = "TransactionType".chars().count();
     println!(
-        "| {:<motif_max_length$} | {:<search_in_length$} | TransactionType | {:<category_max_length$} |",
-        "Motif", "Search In", "Category"
+        "| {:>max_id_length$} | {:<motif_max_length$} | {:<search_in_length$} | TransactionType | {:<category_max_length$} |",
+        "ID", "Motif", "Search In", "Category"
     );
     for r in rules {
         let cat_names = categories
@@ -254,7 +291,8 @@ pub fn display_rules(rules: &[Rule], categories: &[Category]) {
             .unwrap_or("Unknown");
         let direction = r.direction.map_or("None", |f| f.as_str());
         println!(
-            "| {:<motif_max_length$} | {:<search_in_length$} | {:<t_type_length$} | {:<category_max_length$} |",
+            "| {:>max_id_length$} | {:<motif_max_length$} | {:<search_in_length$} | {:<t_type_length$} | {:<category_max_length$} |",
+            r.id,
             r.motif,
             r.search_in.as_str(),
             direction,

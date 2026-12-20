@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use crate::category::{NewRule, SearchIn, display_categories, display_rules};
 use crate::db::{
-    apply_rules, classify_by_hand, get_category_id, get_transaction_by_fitid, import_transactions,
-    insert_rule, list_categories, list_full_transactions, list_rules,
-    list_unclassified_transactions, open,
+    apply_rules, classify_by_hand, get_category_id, get_rule_by_id, get_transaction_by_fitid,
+    import_transactions, insert_rule, list_categories, list_full_transactions, list_rules,
+    list_unclassified_transactions, open, remove_rule,
 };
 use crate::ofx::{read_ofx, read_transaction, split_transaction};
 use crate::transaction::{TransactionType, display_transaction, display_unsorted_transaction};
@@ -95,6 +95,36 @@ fn main() -> Result<(), String> {
                 println!(
                     "Added rule '{}' and applied it. {} transaction(s) were sorted",
                     motif, sorted
+                );
+                Ok(())
+            }
+            RuleAction::Remove { id } => {
+                let mut conn = open(Path::new(DB_PATH))?;
+                let rule = get_rule_by_id(&conn, id)?;
+                let categories = list_categories(&conn)?;
+                let cat_names = categories
+                    .iter()
+                    .find(|c| c.id == rule.category_id)
+                    .map(|c| c.name.as_str())
+                    .unwrap_or("Unknown");
+                if !Confirm::new()
+                    .with_prompt(format!(
+                        "Are you sure you want to delete rule {} for category {}",
+                        rule, cat_names
+                    ))
+                    .default(false)
+                    .interact()
+                    .map_err(|err| err.to_string())?
+                {
+                    println!("No rule was deleted.");
+                    return Ok(());
+                }
+                let (declassified, reclassified) = remove_rule(&mut conn, id)?;
+                println!(
+                    "Rule was deleted. {} transactions were declassified, {} transactions were reclassified, leaving {} unclassified",
+                    declassified,
+                    reclassified,
+                    declassified.saturating_sub(reclassified)
                 );
                 Ok(())
             }
@@ -204,6 +234,11 @@ enum RuleAction {
         ///Transaction type (credit or debit)
         #[arg(long)]
         direction: Option<TransactionType>,
+    },
+    ///Remove rules
+    Remove {
+        ///Id of the rules
+        id: i64,
     },
 }
 
