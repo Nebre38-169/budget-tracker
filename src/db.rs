@@ -440,6 +440,19 @@ pub fn insert_category(
     })
 }
 
+pub fn list_salary_dates(conn: &Connection) -> Result<Vec<NaiveDate>, String> {
+    let mut stmt = conn.prepare("SELECT transactions.date FROM transactions JOIN categories ON transactions.category = categories.id WHERE categories.budget_group = :budget_group").map_err(|err| format!("Error while preparing statement : {}",err))?;
+    let rows: Vec<NaiveDate> = stmt
+        .query_map(
+            named_params! { ":budget_group": BudgetGroup::Salary.as_str()},
+            |rows| rows.get(0),
+        )
+        .map_err(|err| format!("Error while requesting salary dates {}", err))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| format!("Error while reading salary dates : {}", err))?;
+    Ok(rows)
+}
+
 struct RawTransaction {
     fitid: String,
     t_type: String,

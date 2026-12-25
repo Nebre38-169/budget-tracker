@@ -1037,3 +1037,132 @@ fn empty_category_rejected() {
     }
     assert_eq!(list_categories(&conn).unwrap().len(), 10);
 }
+
+// list_salary_dates(conn: &Connection) -> Result<Vec<NaiveDate>, String>
+
+const SALARY_1: &str = r#"
+<TRNTYPE>CREDIT
+<DTPOSTED>20261028
+<TRNAMT>2000.00
+<FITID>TEST0101
+<NAME>VIR EMPLOYEUR TEST
+<MEMO>SALAIRE OCTOBRE
+"#;
+
+const SALARY_2: &str = r#"
+<TRNTYPE>CREDIT
+<DTPOSTED>20261127
+<TRNAMT>2050.00
+<FITID>TEST0102
+<NAME>VIR EMPLOYEUR TEST
+<MEMO>SALAIRE NOVEMBRE
+"#;
+
+fn sorted(mut dates: Vec<NaiveDate>) -> Vec<NaiveDate> {
+    dates.sort();
+    dates
+}
+
+#[test]
+fn salary_dates_empty_base() {
+    let conn = test_db();
+    assert!(
+        list_salary_dates(&conn).unwrap().is_empty(),
+        "Found salary dates in an empty base"
+    );
+}
+
+#[test]
+fn unclassified_transaction_not_salary() {
+    let conn = test_db();
+    let t = read_transaction(SALARY_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+    assert!(
+        list_salary_dates(&conn).unwrap().is_empty(),
+        "Unclassified transaction returned as salary"
+    );
+}
+
+#[test]
+fn salary_dates_returned() {
+    let conn = test_db();
+    let salaire = get_category_id(&conn, "Salaire").unwrap();
+    for raw in [SALARY_1, SALARY_2] {
+        let t = read_transaction(raw).unwrap();
+        insert_transaction(&conn, &t).unwrap();
+        classify_by_hand(&conn, t.fitid.as_str(), salaire).unwrap();
+    }
+
+    let dates = sorted(list_salary_dates(&conn).unwrap());
+    assert_eq!(
+        dates,
+        vec![
+            NaiveDate::from_ymd_opt(2026, 10, 28).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 11, 27).unwrap(),
+        ]
+    );
+}
+
+#[test]
+fn other_category_not_salary() {
+    let conn = test_db();
+    let courses = get_category_id(&conn, "Courses").unwrap();
+    let t = read_transaction(TRANSACTION_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+    classify_by_hand(&conn, t.fitid.as_str(), courses).unwrap();
+
+    assert!(
+        list_salary_dates(&conn).unwrap().is_empty(),
+        "Transaction of another budget group returned as salary"
+    );
+}
+
+#[test]
+fn salary_classified_by_rule() {
+    let mut conn = test_db();
+    let salaire = get_category_id(&conn, "Salaire").unwrap();
+    let t = read_transaction(SALARY_1).unwrap();
+    insert_transaction(&conn, &t).unwrap();
+    insert_rule(
+        &conn,
+        NewRule::new(
+            "employeur",
+            SearchIn::Name,
+            salaire,
+            Some(TransactionType::Credit),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(apply_rules(&mut conn).unwrap(), 1, "Rule was not applied");
+
+    assert_eq!(
+        list_salary_dates(&conn).unwrap(),
+        vec![NaiveDate::from_ymd_opt(2026, 10, 28).unwrap()]
+    );
+}
+
+#[test]
+fn any_category_of_salary_group_is_salary() {
+    let conn = test_db();
+    let salaire = get_category_id(&conn, "Salaire").unwrap();
+    let other = insert_category(&conn, "Salaire 2", BudgetGroup::Salary, Behavior::Punctual)
+        .unwrap()
+        .id;
+    let t_1 = read_transaction(SALARY_1).unwrap();
+    let t_2 = read_transaction(SALARY_2).unwrap();
+    insert_transaction(&conn, &t_1).unwrap();
+    insert_transaction(&conn, &t_2).unwrap();
+    classify_by_hand(&conn, t_1.fitid.as_str(), salaire).unwrap();
+    classify_by_hand(&conn, t_2.fitid.as_str(), other).unwrap();
+
+    let dates = sorted(list_salary_dates(&conn).unwrap());
+    assert_eq!(
+        dates,
+        vec![
+            NaiveDate::from_ymd_opt(2026, 10, 28).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 11, 27).unwrap(),
+        ],
+        "A category of the Salary group was ignored"
+    );
+}
