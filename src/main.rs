@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use dialoguer::{Confirm, Input, Select};
 use std::path::{Path, PathBuf};
@@ -8,10 +9,11 @@ use crate::category::{
 use crate::db::{
     apply_rules, classify_by_hand, count_transaction_by_category, get_category, get_category_id,
     get_rule_by_id, get_transaction_by_fitid, import_transactions, insert_category, insert_rule,
-    list_categories, list_full_transactions, list_rules, list_unclassified_transactions, open,
-    remove_category, remove_rule,
+    list_categories, list_full_transactions, list_rules, list_salary_dates,
+    list_unclassified_transactions, open, remove_category, remove_rule,
 };
 use crate::ofx::{read_ofx, read_transaction, split_transaction};
+use crate::period::{compute_periods, display_summary, summarize_periods};
 use crate::transaction::{TransactionType, display_transaction, display_unsorted_transaction};
 
 mod amount;
@@ -82,6 +84,32 @@ fn main() -> Result<(), String> {
                     return Ok(());
                 }
                 display_rules(&rules, &categories);
+                Ok(())
+            }
+            ListAction::Periods => {
+                let conn = open(Path::new(DB_PATH))?;
+                let salary_dates = list_salary_dates(&conn)?;
+                if salary_dates.is_empty() {
+                    println!("No salary dates found. Declare a rule to sort salary.");
+                    return Ok(());
+                }
+                let periods = compute_periods(&salary_dates);
+                let transactions = list_full_transactions(&conn)?;
+                let categories = list_categories(&conn)?;
+                let short_transactions: Vec<(NaiveDate, i64, Option<BudgetGroup>)> = transactions
+                    .iter()
+                    .map(|t| {
+                        (
+                            t.transaction.date,
+                            t.transaction.amount.cents(),
+                            t.category
+                                .and_then(|id| categories.iter().find(|a| a.id == id))
+                                .map(|a| a.budget_group),
+                        )
+                    })
+                    .collect();
+                let summary = summarize_periods(periods, &short_transactions);
+                display_summary(&summary);
                 Ok(())
             }
         },
@@ -315,6 +343,8 @@ enum ListAction {
     Categories,
     ///List rules
     Rules,
+    ///List spend amount by salary period
+    Periods,
 }
 
 #[derive(Args)]

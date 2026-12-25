@@ -306,3 +306,28 @@ fn every_counted_amount_is_kept() {
     let expected: i64 = transactions.iter().map(|t| t.1).sum();
     assert_eq!(counted, expected, "An amount was lost or counted twice");
 }
+
+#[test]
+fn remaining_is_sum_of_signed_totals() {
+    let summary = PeriodSummary {
+        period: open(date(2026, 10, 28)),
+        salary: 200000,
+        fixed_charge: -70000,
+        saving: -40000,
+        extra: -10000,
+        unclassified: -5000,
+    };
+    assert_eq!(summary.remaining(), 75000, "2000 - 700 - 400 - 100 - 50 = 750");
+}
+
+#[test]
+fn remaining_with_refund_and_no_salary() {
+    let periods = vec![open(date(2026, 10, 28))];
+    let transactions = [
+        (date(2026, 10, 30), -5000, Some(BudgetGroup::FixedCharge)),
+        (date(2026, 11, 2), 1200, Some(BudgetGroup::FixedCharge)), // refund
+        (date(2026, 11, 3), -300, None),
+    ];
+    let summaries = summarize_periods(periods, &transactions);
+    assert_eq!(summaries[0].remaining(), -4100, "Remaining is wrong");
+}

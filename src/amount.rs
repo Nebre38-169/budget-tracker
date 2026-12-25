@@ -8,9 +8,9 @@ impl fmt::Display for Amount {
         let cents = self.0.abs() % 100;
         let integer = self.0.abs() / 100;
         if self.0 >= 0 {
-            write!(f, "{},{:02}€", integer, cents)
+            f.pad(format!("{},{:02}€", integer, cents).as_str())
         } else {
-            write!(f, "-{},{:02}€", integer, cents)
+            f.pad(format!("-{},{:02}€", integer, cents).as_str())
         }
     }
 }
