@@ -1,13 +1,13 @@
 use crate::{
-    amount::Amount,
-    category::{Behavior, BudgetGroup, Category, NewRule, Rule, SearchIn, find_rule},
-    transaction::{
+    amount::Amount, category::{Behavior, BudgetGroup, Category, NewRule, Rule, SearchIn, find_rule}, period::{PeriodSummary, compute_periods, summarize_periods}, transaction::{
         ClassifiedBy, Fitid, SortedTransaction, Transaction as BankTransaction, TransactionType,
     },
 };
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, named_params};
 use std::{path::Path, str::FromStr};
+
+pub const DB_PATH: &str = "database.db";
 
 const MIGRATIONS: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS transactions(
@@ -451,6 +451,30 @@ pub fn list_salary_dates(conn: &Connection) -> Result<Vec<NaiveDate>, String> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| format!("Error while reading salary dates : {}", err))?;
     Ok(rows)
+}
+
+pub fn load_period_summaries(conn: &Connection) -> Result<Vec<PeriodSummary>, String> {
+    let salary_dates = list_salary_dates(conn)?;
+    if salary_dates.is_empty() {
+        println!("No salary dates found. Declare a rule to sort salary.");
+        return Ok(Vec::new());
+    }
+    let periods = compute_periods(&salary_dates);
+    let transactions = list_full_transactions(conn)?;
+    let categories = list_categories(conn)?;
+    let short_transactions: Vec<(NaiveDate, i64, Option<BudgetGroup>)> = transactions
+        .iter()
+        .map(|t| {
+            (
+                t.transaction.date,
+                t.transaction.amount.cents(),
+                t.category
+                    .and_then(|id| categories.iter().find(|a| a.id == id))
+                    .map(|a| a.budget_group),
+            )
+        })
+        .collect();
+    Ok(summarize_periods(periods, &short_transactions))
 }
 
 struct RawTransaction {

@@ -1,4 +1,3 @@
-use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use dialoguer::{Confirm, Input, Select};
 use std::path::{Path, PathBuf};
@@ -7,13 +6,13 @@ use crate::category::{
     Behavior, BudgetGroup, NewRule, SearchIn, display_categories, display_rules,
 };
 use crate::db::{
-    apply_rules, classify_by_hand, count_transaction_by_category, get_category, get_category_id,
-    get_rule_by_id, get_transaction_by_fitid, import_transactions, insert_category, insert_rule,
-    list_categories, list_full_transactions, list_rules, list_salary_dates,
-    list_unclassified_transactions, open, remove_category, remove_rule,
+    DB_PATH, apply_rules, classify_by_hand, count_transaction_by_category, get_category,
+    get_category_id, get_rule_by_id, get_transaction_by_fitid, import_transactions,
+    insert_category, insert_rule, list_categories, list_full_transactions, list_rules,
+    list_unclassified_transactions, load_period_summaries, open, remove_category, remove_rule,
 };
 use crate::ofx::{read_ofx, read_transaction, split_transaction};
-use crate::period::{compute_periods, display_summary, summarize_periods};
+use crate::period::display_summary;
 use crate::transaction::{TransactionType, display_transaction, display_unsorted_transaction};
 
 mod amount;
@@ -22,12 +21,13 @@ mod db;
 mod ofx;
 mod period;
 mod transaction;
+mod web;
 
-const DB_PATH: &str = "database.db";
-
-fn main() -> Result<(), String> {
+#[tokio::main]
+async fn main() -> Result<(), String> {
     let cli = Cli::parse();
     match cli.command {
+        Command::Serve => web::serve().await,
         Command::Import(args) => {
             let mut conn = open(Path::new(DB_PATH))?;
             let content = read_ofx(&args.file)?;
@@ -88,27 +88,7 @@ fn main() -> Result<(), String> {
             }
             ListAction::Periods => {
                 let conn = open(Path::new(DB_PATH))?;
-                let salary_dates = list_salary_dates(&conn)?;
-                if salary_dates.is_empty() {
-                    println!("No salary dates found. Declare a rule to sort salary.");
-                    return Ok(());
-                }
-                let periods = compute_periods(&salary_dates);
-                let transactions = list_full_transactions(&conn)?;
-                let categories = list_categories(&conn)?;
-                let short_transactions: Vec<(NaiveDate, i64, Option<BudgetGroup>)> = transactions
-                    .iter()
-                    .map(|t| {
-                        (
-                            t.transaction.date,
-                            t.transaction.amount.cents(),
-                            t.category
-                                .and_then(|id| categories.iter().find(|a| a.id == id))
-                                .map(|a| a.budget_group),
-                        )
-                    })
-                    .collect();
-                let summary = summarize_periods(periods, &short_transactions);
+                let summary = load_period_summaries(&conn)?;
                 display_summary(&summary);
                 Ok(())
             }
@@ -269,6 +249,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    ///Start web server
+    Serve,
     ///Import transaction from file
     Import(ImportArgs),
     ///List data in base

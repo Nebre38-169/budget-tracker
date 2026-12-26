@@ -15,12 +15,12 @@ impl Period {
 }
 
 pub struct PeriodSummary {
-    period: Period,
-    salary: i64,
-    fixed_charge: i64,
-    saving: i64,
-    extra: i64,
-    unclassified: i64,
+    pub period: Period,
+    pub salary: i64,
+    pub fixed_charge: i64,
+    pub saving: i64,
+    pub extra: i64,
+    pub unclassified: i64,
 }
 
 impl PeriodSummary {

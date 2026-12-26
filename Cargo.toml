@@ -4,8 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+axum = "0.8.9"
 chrono = "0.4.45"
 clap = {version="4.6.10", features=["derive"]}
 dialoguer = "0.12.1"
 encoding_rs = "0.8.44"
 rusqlite = {version = "0.44.0", features = ["bundled","chrono"]}
+tokio = { version = "1.55.0", features = ["full"] }
