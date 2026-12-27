@@ -1,8 +1,11 @@
+use askama::Template;
 use axum::{Router, http::StatusCode, response::Html, routing::get};
+use chrono::NaiveDate;
 
 use crate::{
     amount::Amount,
     db::{DB_PATH, load_period_summaries, open},
+    period::PeriodSummary,
 };
 use std::path::Path;
 
@@ -24,53 +27,46 @@ async fn current_period() -> Result<Html<String>, (StatusCode, String)> {
         load_period_summaries(&conn).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     match summaries.last() {
         Some(s) => {
-            let title = format!("<h1>Current period since {}</h1>", s.period.start);
-            let data = format!(
-                "
-            <table>
-                <thead>
-                    <tr>
-                        <th>Poste</th>
-                        <th>Amount</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td>Salary</td>
-                        <td>{}</td>
-                    </tr>
-                    <tr>
-                        <td>Fixed Charge</td>
-                        <td>{}</td>
-                    </tr>
-                    <tr>
-                        <td>Savings</td>
-                        <td>{}</td>
-                    </tr>
-                    <tr>
-                        <td>Extra</td>
-                        <td>{}</td>
-                    </tr>
-                    <tr>
-                        <td>Unclassified</td>
-                        <td>{}</td>
-                    </tr>
-                    <tr>
-                        <td>Remaining</td>
-                        <td>{}</td>
-                    </tr>
-                </tbody>
-            </table>
-                        ",
-                Amount::from_cents(s.salary),
-                Amount::from_cents(s.fixed_charge),
-                Amount::from_cents(s.saving),
-                Amount::from_cents(s.extra),
-                Amount::from_cents(s.unclassified),
-                Amount::from_cents(s.remaining())
-            );
-            Ok(Html(format!("{}{}", title, data)))
+            let render = SinglePeriodTemplate::from_period_summary(s)
+                .render()
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            Ok(Html(render))
         }
-        None => Ok(Html("<h1>Current period</h1><p>No period detected for now. Define rules to class transactions as salaries</p>".to_string())),
+        None => {
+            let render = NoPeriodTemplate
+                .render()
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            Ok(Html(render))
+        }
     }
 }
+
+#[derive(Template)]
+#[template(path = "single_period.html")]
+struct SinglePeriodTemplate {
+    start_period: NaiveDate,
+    salary: Amount,
+    fixed_charge: Amount,
+    saving: Amount,
+    extra: Amount,
+    unclassified: Amount,
+    remaining: Amount,
+}
+
+impl SinglePeriodTemplate {
+    fn from_period_summary(p: &PeriodSummary) -> SinglePeriodTemplate {
+        SinglePeriodTemplate {
+            start_period: p.period.start,
+            salary: Amount::from_cents(p.salary),
+            fixed_charge: Amount::from_cents(p.fixed_charge),
+            saving: Amount::from_cents(p.saving),
+            extra: Amount::from_cents(p.extra),
+            unclassified: Amount::from_cents(p.unclassified),
+            remaining: Amount::from_cents(p.remaining()),
+        }
+    }
+}
+
+#[derive(Template)]
+#[template(path = "no_period.html")]
+struct NoPeriodTemplate;

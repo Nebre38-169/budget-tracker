@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1>Current period since {{ start_period}}</h1>
+<table>
+    <thead>
+        <tr>
+            <th>Poste</th>
+            <th>Amount</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td>Salary</td>
+            <td>{{ salary }}</td>
+        </tr>
+        <tr>
+            <td>Fixed Charge</td>
+            <td>{{ fixed_charge }}</td>
+        </tr>
+        <tr>
+            <td>Savings</td>
+            <td>{{ saving }}</td>
+        </tr>
+        <tr>
+            <td>Extra</td>
+            <td>{{ extra }}</td>
+        </tr>
+        <tr>
+            <td>Unclassified</td>
+            <td>{{ unclassified }}</td>
+        </tr>
+        <tr>
+            <td>Remaining</td>
+            <td>{{ remaining }}</td>
+        </tr>
+    </tbody>
+</table>
+{% endblock %}

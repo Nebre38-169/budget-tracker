@@ -1,5 +1,8 @@
 use crate::{
-    amount::Amount, category::{Behavior, BudgetGroup, Category, NewRule, Rule, SearchIn, find_rule}, period::{PeriodSummary, compute_periods, summarize_periods}, transaction::{
+    amount::Amount,
+    category::{Behavior, BudgetGroup, Category, NewRule, Rule, SearchIn, find_rule},
+    period::{PeriodSummary, compute_periods, summarize_periods},
+    transaction::{
         ClassifiedBy, Fitid, SortedTransaction, Transaction as BankTransaction, TransactionType,
     },
 };
