@@ -11,4 +11,5 @@ clap = {version="4.6.10", features=["derive"]}
 dialoguer = "0.12.1"
 encoding_rs = "0.8.44"
 rusqlite = {version = "0.44.0", features = ["bundled","chrono"]}
+serde = { version = "1.0.230", features = ["derive"] }
 tokio = { version = "1.55.0", features = ["full"] }

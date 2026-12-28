@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1>Unclassified transactions in base :</h1>
+{% if unclassified.is_empty() %}
+<p>No unclassified transactions in base</p>
+{% else %}
+<table>
+    <thead>
+        <tr>
+            <th>Date</th>
+            <th>FITID</th>
+            <th>Type</th>
+            <th>Name</th>
+            <th>Memo</th>
+            <th>Amount</th>
+            <th>Action</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for t in unclassified %}
+            <tr>
+                <td>{{ t.date }} </td>
+                <td>{{ t.fitid }}</td>
+                <td>{{ t.transaction_type.as_str() }}</td>
+                <td>{% if let Some(name) = t.name %}{{ name }}{% else %}No name {% endif %}</td>
+                <td>{% if let Some(memo) = t.memo %}{{ memo }}{% else %}No memo {% endif %}</td>
+                <td>{{ t.amount }}</td>
+                <td>
+                    <form method="post" action="/class">
+                        <input type="hidden" name="fitid" value="{{ t.fitid }}">
+                        <select name="category">
+                            {% for c in categories %}
+                            <option value="{{ c.id }}">{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit">Class</button>
+                    </form>
+                </td>
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+{% endblock %}

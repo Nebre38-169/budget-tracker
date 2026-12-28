@@ -1,16 +1,30 @@
 use askama::Template;
-use axum::{Router, http::StatusCode, response::Html, routing::get};
+use axum::{
+    Form, Router,
+    http::StatusCode,
+    response::Html,
+    response::Redirect,
+    routing::{get, post},
+};
 use chrono::NaiveDate;
 
 use crate::{
     amount::Amount,
-    db::{DB_PATH, load_period_summaries, open},
+    category::Category,
+    db::{
+        DB_PATH, classify_by_hand, list_categories, list_unclassified_transactions,
+        load_period_summaries, open,
+    },
     period::PeriodSummary,
+    transaction::Transaction as BankTransaction,
 };
 use std::path::Path;
 
 pub async fn serve() -> Result<(), String> {
-    let app = Router::new().route("/", get(current_period));
+    let app = Router::new()
+        .route("/", get(current_period))
+        .route("/unclassified", get(display_unclassified))
+        .route("/class", post(class_transaction));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
         .await
@@ -39,6 +53,33 @@ async fn current_period() -> Result<Html<String>, (StatusCode, String)> {
             Ok(Html(render))
         }
     }
+}
+
+async fn display_unclassified() -> Result<Html<String>, (StatusCode, String)> {
+    let conn = open(Path::new(DB_PATH)).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let transactions = list_unclassified_transactions(&conn)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let categories = list_categories(&conn).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let render = UnclassifiedTemplate {
+        unclassified: transactions.into_iter().map(|(_, t)| t).collect(),
+        categories,
+    }
+    .render()
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Html(render))
+}
+
+async fn class_transaction(Form(f): Form<ClassForm>) -> Result<Redirect, (StatusCode, String)> {
+    let conn = open(Path::new(DB_PATH)).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let result = classify_by_hand(&conn, &f.fitid, f.category)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    if !result {
+        return Err((
+            StatusCode::NOT_FOUND,
+            format!("No transactions found for fitid {} ", f.fitid),
+        ));
+    }
+    Ok(Redirect::to("/unclassified"))
 }
 
 #[derive(Template)]
@@ -70,3 +111,16 @@ impl SinglePeriodTemplate {
 #[derive(Template)]
 #[template(path = "no_period.html")]
 struct NoPeriodTemplate;
+
+#[derive(Template)]
+#[template(path = "unclassified.html")]
+struct UnclassifiedTemplate {
+    unclassified: Vec<BankTransaction>,
+    categories: Vec<Category>,
+}
+
+#[derive(serde::Deserialize)]
+struct ClassForm {
+    fitid: String,
+    category: i64,
+}
