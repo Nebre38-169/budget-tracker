@@ -1,9 +1,10 @@
 use askama::Template;
 use axum::{
     Form, Router,
-    http::StatusCode,
-    response::Html,
-    response::Redirect,
+    extract::Request,
+    http::{Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, Redirect, Response},
     routing::{get, post},
 };
 use chrono::NaiveDate;
@@ -20,19 +21,43 @@ use crate::{
 };
 use std::path::Path;
 
+const ADDRESS: &str = "127.0.0.1:3000";
+const ORIGIN: &str = "http://127.0.0.1:3000";
+
 pub async fn serve() -> Result<(), String> {
     let app = Router::new()
         .route("/", get(current_period))
         .route("/unclassified", get(display_unclassified))
-        .route("/class", post(class_transaction));
+        .route("/class", post(class_transaction))
+        .layer(middleware::from_fn(check));
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
+    let listener = tokio::net::TcpListener::bind(ADDRESS)
         .await
         .map_err(|err| format!("Error while binding : {}", err))?;
     axum::serve(listener, app)
         .await
         .map_err(|err| format!("Error while serving : {}", err))?;
     Ok(())
+}
+
+async fn check(req: Request, next: Next) -> Result<Response, StatusCode> {
+    let host: Option<&str> = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok());
+    if host != Some(ADDRESS) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    if req.method() == Method::POST {
+        let origin = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|h| h.to_str().ok());
+        if origin != Some(ORIGIN) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    Ok(next.run(req).await)
 }
 
 async fn current_period() -> Result<Html<String>, (StatusCode, String)> {
